@@ -2,6 +2,7 @@ import fs from 'fs/promises';
 import path from 'path';
 import readXlsxFile from 'read-excel-file/node';
 import { SURFACE_ATOMS_PATH } from './config.js';
+import { readRunManifest } from './runSnapshot.js';
 
 /** List result directories: "result YYYY-MM-DD HH_MM_SS T300K" */
 export async function listResultRuns() {
@@ -14,6 +15,7 @@ export async function listResultRuns() {
     const html = files.find((f) => f.endsWith('.html'));
     const xlsx = files.find((f) => f.endsWith('.xlsx'));
     const tempMatch = ent.name.match(/T(\d+)K/);
+    const manifest = await readRunManifest(dirPath);
     runs.push({
       id: ent.name,
       name: ent.name,
@@ -21,6 +23,7 @@ export async function listResultRuns() {
       htmlFile: html || null,
       xlsxFile: xlsx || null,
       mtime: (await fs.stat(dirPath)).mtime.toISOString(),
+      manifest,
     });
   }
   runs.sort((a, b) => (a.mtime < b.mtime ? 1 : -1));

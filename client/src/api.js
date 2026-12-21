@@ -12,6 +12,7 @@ async function request(path, options = {}) {
 
 export const api = {
   health: () => request('/health'),
+  runReadiness: () => request('/run/readiness'),
   listSchemes: () => request('/schemes'),
   createScheme: (filename, { template = 'empty', source } = {}) =>
     request('/schemes/new-file', {

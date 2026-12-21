@@ -220,3 +220,13 @@ export async function writeSimConfigYaml(rawText) {
   await fs.writeFile(CONFIG_PATH, text, 'utf8');
   return { config, text };
 }
+
+/** Set schemePath in config.yaml (preserves normalized structure). */
+export async function setConfigSchemePath(filename) {
+  const base = path.basename(filename || 'scheme_marinov.yaml');
+  const rel = `configs/${base}`;
+  const { config } = await readSimConfig();
+  const next = normalizeConfig({ ...config, schemePath: rel });
+  validateConfig(next);
+  return writeSimConfig(next);
+}

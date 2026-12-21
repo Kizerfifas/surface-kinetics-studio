@@ -147,6 +147,36 @@ export default function Results() {
                   </>
                 )}
               </p>
+              {detail.manifest ? (
+                <div className="run-manifest">
+                  <p className="hint" style={{ marginBottom: '0.5rem' }}>
+                    Параметры прогона (снимок Studio в папке результата):
+                  </p>
+                  <ul className="manifest-list">
+                    <li>
+                      T = {detail.manifest.temperature} K · t_end = {detail.manifest.simulationTime} с
+                    </li>
+                    <li>Элементы: {(detail.manifest.elementNames || []).join(' + ') || '—'}</li>
+                    <li>
+                      Схема: <code>{detail.manifest.schemePath || '—'}</code>
+                    </li>
+                    <li>
+                      fDensity = <code className="mono">{detail.manifest.consts?.fDensity}</code> · fi ={' '}
+                      <code className="mono">{detail.manifest.consts?.fi}</code> · sDensity ={' '}
+                      <code className="mono">{detail.manifest.consts?.sDensity}</code>
+                    </li>
+                  </ul>
+                  <p className="hint">
+                    Файлы: <code>studio-run-manifest.json</code>, <code>studio-config.yaml</code>,{' '}
+                    <code>studio-scheme.yaml</code>
+                  </p>
+                </div>
+              ) : (
+                <p className="hint">
+                  Нет studio-снимка (прогон до обновления Studio). Смотрите config.yaml в корне
+                  surface-atoms.
+                </p>
+              )}
             </>
           )}
         </div>
