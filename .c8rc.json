@@ -1,0 +1,10 @@
+{
+  "all": true,
+  "include": ["server/**/*.js"],
+  "exclude": ["tests/**", "server/index.js"],
+  "reporter": ["text", "text-summary"],
+  "lines": 72,
+  "statements": 72,
+  "functions": 68,
+  "branches": 58
+}

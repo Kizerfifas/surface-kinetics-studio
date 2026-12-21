@@ -10,4 +10,10 @@ describe('formatTableCellValue', () => {
   it('coerces numeric strings', () => {
     expect(coerceNumericCell('3.14')).toBe(3.14);
   });
+
+  it('handles booleans and invalid numbers', () => {
+    expect(formatTableCellValue(true)).toBe('true');
+    expect(formatTableCellValue(1e15)).toMatch(/e/i);
+    expect(coerceNumericCell('nope')).toBeNull();
+  });
 });

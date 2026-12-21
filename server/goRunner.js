@@ -1,4 +1,4 @@
-import { spawn } from 'child_process';
+import child_process from 'node:child_process';
 import path from 'path';
 import { SURFACE_ATOMS_PATH } from './config.js';
 import { readConfigForRun, writeRunSnapshot } from './runSnapshot.js';
@@ -11,7 +11,7 @@ import { listResultRuns, resultDirPath } from './results.js';
 export function runInSurfaceAtoms(args, options = {}) {
   const { timeoutMs = 600_000, onStdout, onStderr } = options;
   return new Promise((resolve, reject) => {
-    const proc = spawn(args[0], args.slice(1), {
+    const proc = child_process.spawn(args[0], args.slice(1), {
       cwd: SURFACE_ATOMS_PATH,
       env: { ...process.env, PATH: process.env.PATH },
       shell: false,

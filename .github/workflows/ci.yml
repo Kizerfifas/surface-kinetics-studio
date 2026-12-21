@@ -36,10 +36,10 @@ jobs:
           npm ci
           npm ci --prefix client
 
-      - name: Server tests
+      - name: Server tests (coverage)
         env:
           SURFACE_ATOMS_PATH: ${{ github.workspace }}/surface-atoms
         run: npm test
 
-      - name: Client tests
-        run: npm run test:client --prefix client
+      - name: Client tests (coverage)
+        run: npm run test:coverage --prefix client
