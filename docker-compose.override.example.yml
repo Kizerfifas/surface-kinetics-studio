@@ -1,0 +1,12 @@
+# Copy to docker-compose.override.yml for local image build:
+#   cp docker-compose.override.example.yml docker-compose.override.yml
+#   docker compose build && docker compose up -d
+services:
+  studio:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SURFACE_ATOMS_REF: ${SURFACE_ATOMS_REF:-dev}
+        SURFACE_ATOMS_REPO: ${SURFACE_ATOMS_REPO:-https://github.com/Kizerfifas/surface-atoms.git}
+    image: surface-kinetics-studio:local

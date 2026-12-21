@@ -22,10 +22,18 @@ export function installSpawnMock({
     proc.stderr = new EventEmitter();
     proc.kill = () => {};
     queueMicrotask(async () => {
-      if (simulateResultDir && args?.[1] === 'run' && args?.[3] != null) {
-        const T = Math.round(Number(args[3]));
-        const dirName = `result _mock_spawn ${Date.now()} T${T}K`;
-        await fs.mkdir(path.join(SURFACE_ATOMS_PATH, dirName), { recursive: true }).catch(() => {});
+      if (simulateResultDir) {
+        const tempToken =
+          args?.[1] === 'run' && args?.[3] != null
+            ? args[3]
+            : args?.[1] != null && args?.[0] !== 'go'
+              ? args[1]
+              : null;
+        const T = tempToken != null ? Math.round(Number(tempToken)) : NaN;
+        if (Number.isFinite(T)) {
+          const dirName = `result _mock_spawn ${Date.now()} T${T}K`;
+          await fs.mkdir(path.join(SURFACE_ATOMS_PATH, dirName), { recursive: true }).catch(() => {});
+        }
       }
       if (stdout) proc.stdout.emit('data', stdout);
       if (stderr) proc.stderr.emit('data', stderr);

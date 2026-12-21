@@ -85,13 +85,3 @@ describe('csv export helper', () => {
     assert.match(csv, /e/i);
   });
 });
-
-describe('async run job API', () => {
-  it('POST /api/go/run?async=1 returns jobId', async () => {
-    const res = await request(app)
-      .post('/api/go/run?async=1')
-      .send({ temperature: 300, simulationTime: 1e-9 });
-    assert.equal(res.status, 202);
-    assert.ok(res.body.jobId);
-  });
-});

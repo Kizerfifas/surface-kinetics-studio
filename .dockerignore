@@ -1,0 +1,14 @@
+node_modules
+client/node_modules
+client/dist
+.git
+.github
+data/*
+!data/sweeps/.gitkeep
+*.md
+docs
+tests
+.env
+.env.*
+docker-compose*.yml
+.cursor
