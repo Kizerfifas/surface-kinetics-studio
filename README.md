@@ -1,6 +1,9 @@
 # Surface Kinetics Studio
 
-**Развёртывание экосистемы (surface-atoms + Studio):** [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) → [полная инструкция в surface-atoms](https://github.com/Kizerfifas/surface-atoms/blob/dev/docs/DEPLOYMENT.md)
+**Развёртывание экосистемы (surface-atoms + Studio):**
+
+- [docs/УСТАНОВКА.md](docs/УСТАНОВКА.md) — кратко: Windows + WSL2, Go/Node, запуск dev-сервера
+- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) → [полная инструкция в surface-atoms](https://github.com/Kizerfifas/surface-atoms/blob/dev/docs/DEPLOYMENT.md)
 
 Веб-интерфейс для проекта [surface-atoms](../surface-atoms):
 

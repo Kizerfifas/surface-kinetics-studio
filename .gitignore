@@ -4,3 +4,5 @@ client/dist/
 .env
 *.log
 data/sweeps/*.json
+data/studio-settings.json
+data/run-locations.json

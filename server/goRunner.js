@@ -9,7 +9,7 @@ import { listResultRuns, resultDirPath } from './results.js';
  * @returns {Promise<{ stdout: string, stderr: string, code: number }>}
  */
 export function runInSurfaceAtoms(args, options = {}) {
-  const { timeoutMs = 600_000 } = options;
+  const { timeoutMs = 600_000, onStdout, onStderr } = options;
   return new Promise((resolve, reject) => {
     const proc = spawn(args[0], args.slice(1), {
       cwd: SURFACE_ATOMS_PATH,
@@ -23,8 +23,16 @@ export function runInSurfaceAtoms(args, options = {}) {
       reject(new Error(`Command timed out after ${timeoutMs}ms`));
     }, timeoutMs);
 
-    proc.stdout.on('data', (d) => { stdout += d.toString(); });
-    proc.stderr.on('data', (d) => { stderr += d.toString(); });
+    proc.stdout.on('data', (d) => {
+      const chunk = d.toString();
+      stdout += chunk;
+      onStdout?.(chunk);
+    });
+    proc.stderr.on('data', (d) => {
+      const chunk = d.toString();
+      stderr += chunk;
+      onStderr?.(chunk);
+    });
     proc.on('error', (err) => {
       clearTimeout(timer);
       reject(err);
@@ -46,13 +54,24 @@ export async function goTest() {
   });
 }
 
+/**
+ * Spawn simulation without awaiting (for streaming jobs). Caller awaits returned promise.
+ * @param {number} temperature
+ * @param {number} simulationTime
+ * @param {{ onStdout?: (s:string)=>void, onStderr?: (s:string)=>void }} hooks
+ */
+export function spawnSimulation(temperature, simulationTime, hooks = {}) {
+  const timeStr = String(simulationTime).replace(/_/g, '');
+  return runInSurfaceAtoms(['go', 'run', '.', String(temperature), timeStr], {
+    timeoutMs: 600_000,
+    ...hooks,
+  });
+}
+
 /** Run simulation: go run . <temperature> <simulationTime> */
 export async function runSimulation(temperature, simulationTime) {
   const runContext = await readConfigForRun();
-  const timeStr = String(simulationTime);
-  const result = await runInSurfaceAtoms(['go', 'run', '.', String(temperature), timeStr], {
-    timeoutMs: 600_000,
-  });
+  const result = await spawnSimulation(temperature, simulationTime);
 
   if (result.code === 0) {
     try {

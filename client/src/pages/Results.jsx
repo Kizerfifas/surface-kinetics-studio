@@ -2,26 +2,124 @@ import { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import ReactECharts from 'echarts-for-react';
 import { api } from '../api';
+import { echartsAxisFormatter, pickAxisTicks } from '../lib/chartTicks';
+import { useContainerWidth } from '../lib/useContainerWidth';
+
+function ManifestDigest({ manifest }) {
+  if (!manifest) {
+    return (
+      <p className="hint">
+        Нет studio-снимка (прогон до обновления Studio). Смотрите config.yaml в корне surface-atoms
+        или колонки таблицы ниже.
+      </p>
+    );
+  }
+  const sim = manifest.simulating || {};
+  const qs = manifest.quasiSteady;
+  return (
+    <div className="run-manifest">
+      <p className="hint" style={{ marginBottom: '0.5rem' }}>
+        Сводка параметров прогона (манифест в папке результата):
+      </p>
+      <ul className="manifest-list">
+        <li>
+          T = {manifest.temperature} K · t_end = {manifest.simulationTime} с
+        </li>
+        <li>Элементы: {(manifest.elementNames || []).join(' + ') || '—'}</li>
+        <li>
+          Схема: <code>{manifest.schemeDisplayName || manifest.schemePath || '—'}</code>
+        </li>
+        <li>
+          fDensity = <code className="mono">{manifest.consts?.fDensity}</code> · fi ={' '}
+          <code className="mono">{manifest.consts?.fi}</code> · sDensity ={' '}
+          <code className="mono">{manifest.consts?.sDensity}</code>
+        </li>
+        <li>
+          Квази-стационар: {sim.stopOnQuasiSteady ? 'вкл' : 'выкл'}
+          {sim.checkParameters?.length > 0 && (
+            <>
+              {' '}
+              · проверки:{' '}
+              {sim.checkParameters.map((p) => p.name).join(', ')}
+            </>
+          )}
+        </li>
+        {qs?.stopped && (
+          <li>
+            Останов по квази-стационару ≈ {qs.stoppedAtTime?.toExponential?.(3) ?? qs.stoppedAtTime} с
+            {qs.note && <span className="hint"> ({qs.note})</span>}
+          </li>
+        )}
+        {manifest.wallElapsedSec != null && (
+          <li>Время на стене: {manifest.wallElapsedSec.toFixed(1)} с</li>
+        )}
+      </ul>
+      <p className="hint">
+        Файлы: <code>studio-run-manifest.json</code>, <code>studio-config.yaml</code>,{' '}
+        <code>studio-scheme.yaml</code>
+      </p>
+    </div>
+  );
+}
+
+function CopyPath({ path: dirPath }) {
+  const [copied, setCopied] = useState(false);
+  if (!dirPath) return null;
+  return (
+    <p className="hint mono" style={{ wordBreak: 'break-all' }}>
+      Папка: {dirPath}{' '}
+      <button
+        type="button"
+        className="btn btn-small"
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(dirPath);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 2000);
+          } catch {
+            /* ignore */
+          }
+        }}
+      >
+        {copied ? 'Скопировано' : 'Копировать путь'}
+      </button>
+    </p>
+  );
+}
 
 function ChartBlock({ chart }) {
+  const { ref, width } = useContainerWidth();
+  const xTicks = pickAxisTicks(chart.x);
+  const yTicks = pickAxisTicks(chart.y);
+  const formatter = echartsAxisFormatter();
+
   const option = {
     title: { text: chart.title, left: 'center', textStyle: { color: '#e8edf4', fontSize: 14 } },
-    grid: { left: 56, right: 24, top: 48, bottom: 40 },
-    tooltip: { trigger: 'axis' },
+    grid: { left: 64, right: 24, top: 48, bottom: 48 },
+    tooltip: {
+      trigger: 'axis',
+      valueFormatter: (v) => formatter(v),
+    },
     xAxis: {
       type: 'value',
       name: 'Simulation time',
+      min: xTicks.min,
+      max: xTicks.max,
+      splitNumber: xTicks.splitNumber,
       nameTextStyle: { color: '#8b9cb3' },
       axisLine: { lineStyle: { color: '#2d3a4f' } },
-      axisLabel: { color: '#8b9cb3' },
+      axisLabel: { color: '#8b9cb3', formatter },
     },
     yAxis: {
       type: 'value',
       name: chart.title,
       scale: true,
+      min: yTicks.min,
+      max: yTicks.max,
+      splitNumber: yTicks.splitNumber,
       nameTextStyle: { color: '#8b9cb3' },
       axisLine: { lineStyle: { color: '#2d3a4f' } },
-      axisLabel: { color: '#8b9cb3' },
+      axisLabel: { color: '#8b9cb3', formatter },
       splitLine: { lineStyle: { color: '#2d3a4f' } },
     },
     series: [
@@ -36,9 +134,16 @@ function ChartBlock({ chart }) {
     ],
     backgroundColor: 'transparent',
   };
+
+  const height = 320;
   return (
-    <div className="card chart-card">
-      <ReactECharts option={option} style={{ height: 320 }} opts={{ renderer: 'canvas' }} />
+    <div className="card chart-card" ref={ref}>
+      <ReactECharts
+        key={width}
+        option={option}
+        style={{ height, width: width || '100%' }}
+        opts={{ renderer: 'canvas' }}
+      />
     </div>
   );
 }
@@ -70,6 +175,9 @@ export default function Results() {
       .finally(() => setLoading(false));
   }, [runId]);
 
+  const xlsxName = detail?.xlsx?.fileName;
+  const htmlName = detail?.htmlFile;
+
   return (
     <>
       <h1 className="page-title">Результаты</h1>
@@ -89,8 +197,7 @@ export default function Results() {
             try {
               const r = await api.combineResults();
               setCombineLog(
-                (r.success ? 'OK' : 'Ошибка') +
-                  `\n${r.stdout || ''}\n${r.stderr || ''}`,
+                (r.success ? 'OK' : 'Ошибка') + `\n${r.stdout || ''}\n${r.stderr || ''}`,
               );
             } catch (e) {
               setCombineLog(e.message);
@@ -101,7 +208,11 @@ export default function Results() {
         >
           {combining ? 'Объединение…' : 'Объединить HTML-графики (results_combiner)'}
         </button>
-        {combineLog && <pre className="log-box" style={{ marginTop: '0.5rem' }}>{combineLog}</pre>}
+        {combineLog && (
+          <pre className="log-box" style={{ marginTop: '0.5rem' }}>
+            {combineLog}
+          </pre>
+        )}
       </div>
 
       {error && <div className="alert alert-error">{error}</div>}
@@ -138,45 +249,40 @@ export default function Results() {
             <>
               <p>
                 <strong>{detail.name}</strong>
-                {detail.htmlFile && (
+              </p>
+              <CopyPath path={detail.dirPath} />
+              <ManifestDigest manifest={detail.manifest} />
+              <div className="btn-row" style={{ marginTop: '0.75rem', flexWrap: 'wrap' }}>
+                {htmlName && (
                   <>
-                    {' · '}
-                    <a href={api.resultHtmlUrl(detail.id)} target="_blank" rel="noreferrer">
-                      Открыть HTML в новой вкладке
+                    <a
+                      className="btn"
+                      href={api.resultHtmlUrl(detail.id)}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Открыть HTML-отчёт
+                    </a>
+                    <a
+                      className="btn"
+                      href={api.resultDownloadUrl(detail.id, htmlName)}
+                      download
+                    >
+                      Скачать HTML
                     </a>
                   </>
                 )}
-              </p>
-              {detail.manifest ? (
-                <div className="run-manifest">
-                  <p className="hint" style={{ marginBottom: '0.5rem' }}>
-                    Параметры прогона (снимок Studio в папке результата):
-                  </p>
-                  <ul className="manifest-list">
-                    <li>
-                      T = {detail.manifest.temperature} K · t_end = {detail.manifest.simulationTime} с
-                    </li>
-                    <li>Элементы: {(detail.manifest.elementNames || []).join(' + ') || '—'}</li>
-                    <li>
-                      Схема: <code>{detail.manifest.schemePath || '—'}</code>
-                    </li>
-                    <li>
-                      fDensity = <code className="mono">{detail.manifest.consts?.fDensity}</code> · fi ={' '}
-                      <code className="mono">{detail.manifest.consts?.fi}</code> · sDensity ={' '}
-                      <code className="mono">{detail.manifest.consts?.sDensity}</code>
-                    </li>
-                  </ul>
-                  <p className="hint">
-                    Файлы: <code>studio-run-manifest.json</code>, <code>studio-config.yaml</code>,{' '}
-                    <code>studio-scheme.yaml</code>
-                  </p>
-                </div>
-              ) : (
-                <p className="hint">
-                  Нет studio-снимка (прогон до обновления Studio). Смотрите config.yaml в корне
-                  surface-atoms.
-                </p>
-              )}
+                {xlsxName && (
+                  <a className="btn" href={api.resultDownloadUrl(detail.id, xlsxName)} download>
+                    Скачать Excel ({xlsxName})
+                  </a>
+                )}
+                {detail.xlsx?.data?.length > 0 && (
+                  <a className="btn" href={api.resultTableCsvUrl(detail.id)} download>
+                    Экспорт таблицы (CSV)
+                  </a>
+                )}
+              </div>
             </>
           )}
         </div>

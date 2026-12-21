@@ -26,7 +26,13 @@ import {
   getResultHtmlPath,
   parseResultXlsx,
   buildChartSeries,
+  listResultFiles,
+  getResultFilePath,
+  xlsxDataToCsv,
+  resolveRunDir,
 } from './results.js';
+import { readStudioSettings, writeStudioSettings } from './studioSettings.js';
+import { startRunJob, getRunJob, subscribeRunJob, prepareRunJobParams } from './runJobs.js';
 import {
   readSimConfig,
   writeSimConfig,
@@ -381,6 +387,9 @@ app.post('/api/go/sweep', async (req, res) => {
 app.post('/api/go/build', async (_req, res) => {
   try {
     const result = await goBuild();
+    if (result.code === 0) {
+      await writeStudioSettings({ lastGoBuildAt: new Date().toISOString() });
+    }
     res.json({
       success: result.code === 0,
       code: result.code,
@@ -420,14 +429,39 @@ app.post('/api/go/combine-results', async (_req, res) => {
   }
 });
 
+app.get('/api/settings/experiment', async (_req, res) => {
+  try {
+    res.json(await readStudioSettings());
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.post('/api/settings/experiment', async (req, res) => {
+  try {
+    const { experimentsRoot, experimentName } = req.body || {};
+    const next = await writeStudioSettings({
+      ...(experimentsRoot != null ? { experimentsRoot: String(experimentsRoot) } : {}),
+      ...(experimentName != null ? { experimentName: String(experimentName) } : {}),
+    });
+    res.json(next);
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
 app.post('/api/go/run', async (req, res) => {
   try {
-    const temperature = Number(req.body.temperature ?? 300);
-    const simulationTime = Number(req.body.simulationTime ?? 1e-6);
-    if (!Number.isFinite(temperature) || !Number.isFinite(simulationTime)) {
+    const params = await prepareRunJobParams(req.body || {});
+    if (!Number.isFinite(params.temperature) || !Number.isFinite(params.simulationTime)) {
       return res.status(400).json({ error: 'Invalid temperature or simulationTime' });
     }
-    const result = await runSimulation(temperature, simulationTime);
+    const asyncRun = req.query.async === '1' || req.body?.async === true;
+    if (asyncRun) {
+      const jobId = startRunJob(params);
+      return res.status(202).json({ jobId, async: true });
+    }
+    const result = await runSimulation(params.temperature, params.simulationTime);
     const runs = await listResultRuns();
     res.json({
       success: result.code === 0,
@@ -440,6 +474,27 @@ app.post('/api/go/run', async (req, res) => {
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
+});
+
+app.get('/api/go/run/jobs/:jobId/events', (req, res) => {
+  const job = getRunJob(req.params.jobId);
+  if (!job) return res.status(404).json({ error: 'Job not found' });
+
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders?.();
+
+  const send = (payload) => {
+    res.write(`data: ${JSON.stringify(payload)}\n\n`);
+  };
+
+  send({ event: 'status', status: job.status });
+
+  const unsub = subscribeRunJob(req.params.jobId, (payload) => send(payload));
+  req.on('close', () => {
+    unsub?.();
+  });
 });
 
 // --- Results ---
@@ -456,9 +511,43 @@ app.get('/api/results/:runId', async (req, res) => {
     const runs = await listResultRuns();
     const run = runs.find((r) => r.id === req.params.runId);
     if (!run) return res.status(404).json({ error: 'Run not found' });
+    const dirPath = await resolveRunDir(req.params.runId);
     const xlsx = await parseResultXlsx(req.params.runId);
     const charts = xlsx ? buildChartSeries(xlsx) : [];
-    res.json({ ...run, xlsx, charts });
+    res.json({ ...run, dirPath, xlsx, charts });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.get('/api/results/:runId/files', async (req, res) => {
+  try {
+    res.json(await listResultFiles(req.params.runId));
+  } catch (e) {
+    res.status(404).json({ error: e.message });
+  }
+});
+
+app.get('/api/results/:runId/download/:filename', async (req, res) => {
+  try {
+    const filePath = await getResultFilePath(req.params.runId, req.params.filename);
+    res.download(filePath);
+  } catch (e) {
+    res.status(404).json({ error: e.message });
+  }
+});
+
+app.get('/api/results/:runId/table.csv', async (req, res) => {
+  try {
+    const xlsx = await parseResultXlsx(req.params.runId);
+    if (!xlsx) return res.status(404).json({ error: 'No table data' });
+    const csv = xlsxDataToCsv(xlsx);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${encodeURIComponent(req.params.runId)}-table.csv"`,
+    );
+    res.send(csv);
   } catch (e) {
     res.status(500).json({ error: e.message });
   }

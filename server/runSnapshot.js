@@ -24,12 +24,34 @@ export async function getGoBuildStatus() {
     newestSource != null &&
     (binaryMtime == null || new Date(newestSource) > new Date(binaryMtime));
 
+  const schemeStatus = await getSchemeBuildHint(binaryMtime);
+
   return {
     needsGoBuild,
+    ...schemeStatus,
     binaryPath: GO_BINARY,
     binaryMtime,
     newestSourceMtime: newestSource,
   };
+}
+
+/** Scheme YAML newer than binary → worth rebuilding before using compiled binary. */
+async function getSchemeBuildHint(binaryMtime) {
+  try {
+    const { config } = await readSimConfig();
+    const schemePath = config.schemePath;
+    if (!schemePath) {
+      return { schemeNeedsAttention: false, schemePath: null, schemeMtime: null };
+    }
+    const full = path.join(SURFACE_ATOMS_PATH, schemePath);
+    const st = await fs.stat(full);
+    const schemeMtime = st.mtime.toISOString();
+    const schemeNeedsAttention =
+      binaryMtime == null || st.mtime > new Date(binaryMtime);
+    return { schemeNeedsAttention, schemePath, schemeMtime };
+  } catch {
+    return { schemeNeedsAttention: false, schemePath: null, schemeMtime: null };
+  }
 }
 
 async function findNewestGoSourceMtime(root) {
@@ -95,11 +117,15 @@ export async function readConfigForRun() {
  * Copy config + scheme used for this run into the result folder.
  * @param {string} runDir - absolute path to `result …` directory
  */
-export async function writeRunSnapshot(runDir, { temperature, simulationTime, runContext }) {
+export async function writeRunSnapshot(
+  runDir,
+  { temperature, simulationTime, runContext, quasiSteady = null, wallElapsedSec = null },
+) {
   await fs.mkdir(runDir, { recursive: true });
 
+  const sim = runContext.config?.simulating ?? {};
   const manifest = {
-    version: 1,
+    version: 2,
     capturedAt: new Date().toISOString(),
     temperature,
     simulationTime,
@@ -107,8 +133,19 @@ export async function writeRunSnapshot(runDir, { temperature, simulationTime, ru
     configMtime: runContext.configMtime,
     schemePath: runContext.schemePath,
     schemeMtime: runContext.schemeMtime,
+    schemeDisplayName: runContext.schemePath
+      ? path.basename(runContext.schemePath)
+      : 'legacy Fill()',
     elementNames: runContext.elementNames,
     consts: runContext.consts,
+    simulating: {
+      stopOnQuasiSteady: Boolean(sim.stopOnQuasiSteady),
+      requiredStableChecks: sim.requiredStableChecks ?? null,
+      checkParameters: sim.checkParameters ?? [],
+      logPercent: sim.logPercent ?? null,
+    },
+    quasiSteady,
+    wallElapsedSec,
     surfaceAtomsPath: SURFACE_ATOMS_PATH,
   };
 
