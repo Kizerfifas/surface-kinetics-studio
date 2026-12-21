@@ -1,0 +1,86 @@
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: [Docker]
+    types: [completed]
+    branches: [dev]
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: Image tag to deploy (default dev)
+        required: false
+        default: dev
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success')
+    steps:
+      - name: Skip when deploy secrets are missing
+        id: gate
+        run: |
+          if [ -z "${{ secrets.DEPLOY_HOST }}" ] || [ -z "${{ secrets.DEPLOY_USER }}" ] || [ -z "${{ secrets.DEPLOY_SSH_KEY }}" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "Deploy skipped: set DEPLOY_HOST, DEPLOY_USER, and DEPLOY_SSH_KEY repository secrets to enable SSH deploy."
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Configure SSH
+        if: steps.gate.outputs.skip != 'true'
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "${{ secrets.DEPLOY_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null || true
+
+      - name: Deploy via SSH
+        if: steps.gate.outputs.skip != 'true'
+        env:
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          IMAGE_TAG: ${{ github.event.inputs.image_tag || 'dev' }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+        run: |
+          REMOTE_DIR="${DEPLOY_PATH:-/opt/surface-kinetics-studio}"
+          IMAGE="ghcr.io/kizerfifas/surface-kinetics-studio:${IMAGE_TAG}"
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new "${DEPLOY_USER}@${DEPLOY_HOST}" \
+            "REMOTE_DIR='${REMOTE_DIR}' IMAGE='${IMAGE}' bash -s" <<'REMOTE'
+          set -eu
+          cd "$REMOTE_DIR"
+          PREV=$(grep -E '^STUDIO_IMAGE=' .env 2>/dev/null | cut -d= -f2- || echo "ghcr.io/kizerfifas/surface-kinetics-studio:dev")
+          echo "$PREV" > .deploy-prev-image
+          if grep -q '^STUDIO_IMAGE=' .env 2>/dev/null; then
+            sed -i "s|^STUDIO_IMAGE=.*|STUDIO_IMAGE=${IMAGE}|" .env
+          else
+            echo "STUDIO_IMAGE=${IMAGE}" >> .env
+          fi
+          export STUDIO_IMAGE="${IMAGE}"
+          set +e
+          docker compose pull
+          docker compose up -d
+          OK=0
+          for i in $(seq 1 30); do
+            if curl -fsS "http://127.0.0.1:${STUDIO_PORT:-3847}/api/health" >/dev/null; then
+              OK=1
+              break
+            fi
+            sleep 2
+          done
+          set -e
+          if [ "$OK" != "1" ]; then
+            echo "Health check failed; rolling back to $PREV"
+            sed -i "s|^STUDIO_IMAGE=.*|STUDIO_IMAGE=${PREV}|" .env
+            export STUDIO_IMAGE="${PREV}"
+            docker compose pull
+            docker compose up -d
+            exit 1
+          fi
+          echo "Deploy OK: ${IMAGE}"
+          REMOTE
