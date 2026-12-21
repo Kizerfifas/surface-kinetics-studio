@@ -114,6 +114,45 @@ docker compose pull && docker compose up -d
 
 Если секрет `STUDIO_DISPATCH_TOKEN` не задан, шаг пропускается с сообщением в логе.
 
+Готовый файл для PR в **surface-atoms** (если push недоступен с вашей CI-учётки):
+
+`.github/workflows/notify-studio.yml`:
+
+```yaml
+name: Notify Studio
+
+on:
+  push:
+    branches: [dev]
+
+jobs:
+  test-and-notify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+
+      - name: go test
+        run: go test ./...
+
+      - name: repository_dispatch to surface-kinetics-studio
+        env:
+          TOKEN: ${{ secrets.STUDIO_DISPATCH_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "STUDIO_DISPATCH_TOKEN not set — skipping repository_dispatch to surface-kinetics-studio."
+            exit 0
+          fi
+          curl -fsS -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${TOKEN}" \
+            https://api.github.com/repos/Kizerfifas/surface-kinetics-studio/dispatches \
+            -d "{\"event_type\":\"surface-atoms-updated\",\"client_payload\":{\"sha\":\"${GITHUB_SHA}\"}}"
+```
+
 ## CI: выкладка (`deploy.yml`)
 
 Запуск:
