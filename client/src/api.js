@@ -70,12 +70,24 @@ export const api = {
   combineResults: () => request('/go/combine-results', { method: 'POST' }),
   goBuild: () => request('/go/build', { method: 'POST' }),
   goTest: () => request('/go/test', { method: 'POST' }),
-  goRun: (temperature, simulationTime) =>
+  goRun: (temperature, simulationTime, extra = {}) =>
     request('/go/run', {
       method: 'POST',
-      body: JSON.stringify({ temperature, simulationTime }),
+      body: JSON.stringify({ temperature, simulationTime, ...extra }),
     }),
+  goRunAsync: (temperature, simulationTime, extra = {}) =>
+    request('/go/run?async=1', {
+      method: 'POST',
+      body: JSON.stringify({ temperature, simulationTime, async: true, ...extra }),
+    }),
+  runJobEventsUrl: (jobId) => `${API}/go/run/jobs/${encodeURIComponent(jobId)}/events`,
+  getExperimentSettings: () => request('/settings/experiment'),
+  saveExperimentSettings: (body) =>
+    request('/settings/experiment', { method: 'POST', body: JSON.stringify(body) }),
   listResults: () => request('/results'),
   getResult: (runId) => request(`/results/${encodeURIComponent(runId)}`),
   resultHtmlUrl: (runId) => `${API}/results/${encodeURIComponent(runId)}/html`,
+  resultDownloadUrl: (runId, filename) =>
+    `${API}/results/${encodeURIComponent(runId)}/download/${encodeURIComponent(filename)}`,
+  resultTableCsvUrl: (runId) => `${API}/results/${encodeURIComponent(runId)}/table.csv`,
 };

@@ -3,58 +3,188 @@ import path from 'path';
 import readXlsxFile from 'read-excel-file/node';
 import { SURFACE_ATOMS_PATH } from './config.js';
 import { readRunManifest } from './runSnapshot.js';
+import { readRunLocationIndex, setRunLocation } from './runLocations.js';
+import { readStudioSettings } from './studioSettings.js';
 
-/** List result directories: "result YYYY-MM-DD HH_MM_SS T300K" */
+/**
+ * @param {{ simulationTimeEnd: number, simulatedTime: number|null, stopOnQuasiSteady?: boolean }} p
+ */
+export function inferQuasiSteadyFromProgress(p) {
+  const end = Number(p.simulationTimeEnd);
+  const got = p.simulatedTime;
+  if (!p.stopOnQuasiSteady || !Number.isFinite(end) || end <= 0 || got == null) {
+    return { stopped: false, stoppedAtTime: got ?? null, inferred: true };
+  }
+  const ratio = got / end;
+  const stopped = ratio < 0.995;
+  return {
+    stopped,
+    stoppedAtTime: got,
+    inferred: true,
+    note: stopped
+      ? 'Остановка до t_end (вероятно квази-стационар; slog отключён в CLI surface-atoms)'
+      : null,
+  };
+}
+
+async function collectRunFromDir(dirPath, id) {
+  const files = await fs.readdir(dirPath);
+  const html = files.find((f) => f.endsWith('.html'));
+  const xlsx = files.find((f) => f.endsWith('.xlsx'));
+  const tempMatch = id.match(/T(\d+)K/);
+  const manifest = await readRunManifest(dirPath);
+  return {
+    id,
+    name: id,
+    temperature: tempMatch ? Number(tempMatch[1]) : manifest?.temperature ?? null,
+    htmlFile: html || null,
+    xlsxFile: xlsx || null,
+    mtime: (await fs.stat(dirPath)).mtime.toISOString(),
+    manifest,
+    dirPath,
+  };
+}
+
+async function walkExperimentRuns(root, runs, seen) {
+  let entries;
+  try {
+    entries = await fs.readdir(root, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const ent of entries) {
+    if (!ent.isDirectory()) continue;
+    const full = path.join(root, ent.name);
+    if (ent.name.startsWith('result ') && !seen.has(ent.name)) {
+      seen.add(ent.name);
+      runs.push(await collectRunFromDir(full, ent.name));
+      continue;
+    }
+    await walkExperimentRuns(full, runs, seen);
+  }
+}
+
+/** List result directories under surface-atoms and indexed / experiment roots. */
 export async function listResultRuns() {
-  const entries = await fs.readdir(SURFACE_ATOMS_PATH, { withFileTypes: true });
+  const seen = new Set();
   const runs = [];
+
+  const entries = await fs.readdir(SURFACE_ATOMS_PATH, { withFileTypes: true }).catch(() => []);
   for (const ent of entries) {
     if (!ent.isDirectory() || !ent.name.startsWith('result ')) continue;
-    const dirPath = path.join(SURFACE_ATOMS_PATH, ent.name);
-    const files = await fs.readdir(dirPath);
-    const html = files.find((f) => f.endsWith('.html'));
-    const xlsx = files.find((f) => f.endsWith('.xlsx'));
-    const tempMatch = ent.name.match(/T(\d+)K/);
-    const manifest = await readRunManifest(dirPath);
-    runs.push({
-      id: ent.name,
-      name: ent.name,
-      temperature: tempMatch ? Number(tempMatch[1]) : null,
-      htmlFile: html || null,
-      xlsxFile: xlsx || null,
-      mtime: (await fs.stat(dirPath)).mtime.toISOString(),
-      manifest,
-    });
+    seen.add(ent.name);
+    runs.push(await collectRunFromDir(path.join(SURFACE_ATOMS_PATH, ent.name), ent.name));
   }
+
+  const idx = await readRunLocationIndex();
+  for (const [id, dirPath] of Object.entries(idx)) {
+    if (seen.has(id)) continue;
+    try {
+      await fs.access(dirPath);
+      seen.add(id);
+      runs.push(await collectRunFromDir(dirPath, id));
+    } catch {
+      /* stale index entry */
+    }
+  }
+
+  const settings = await readStudioSettings();
+  if (settings.experimentsRoot?.trim()) {
+    await walkExperimentRuns(settings.experimentsRoot.trim(), runs, seen);
+  }
+
   runs.sort((a, b) => (a.mtime < b.mtime ? 1 : -1));
-  return runs;
+  return runs.map(({ dirPath, ...rest }) => rest);
+}
+
+export async function resolveRunDir(runId) {
+  const safe = path.basename(runId);
+  if (!safe.startsWith('result ')) throw new Error('Invalid result run id');
+
+  const defaultPath = path.join(SURFACE_ATOMS_PATH, safe);
+  try {
+    await fs.access(defaultPath);
+    return defaultPath;
+  } catch {
+    /* continue */
+  }
+
+  const idx = await readRunLocationIndex();
+  if (idx[safe]) {
+    await fs.access(idx[safe]);
+    return idx[safe];
+  }
+
+  const settings = await readStudioSettings();
+  if (settings.experimentsRoot?.trim()) {
+    const found = await findRunUnder(settings.experimentsRoot.trim(), safe);
+    if (found) return found;
+  }
+
+  throw new Error('Run not found');
+}
+
+async function findRunUnder(root, runId) {
+  const target = path.basename(runId);
+  const stack = [root];
+  while (stack.length) {
+    const dir = stack.pop();
+    let entries;
+    try {
+      entries = await fs.readdir(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const ent of entries) {
+      if (!ent.isDirectory()) continue;
+      const full = path.join(dir, ent.name);
+      if (ent.name === target) return full;
+      stack.push(full);
+    }
+  }
+  return null;
 }
 
 export function resultDirPath(runId) {
-  const safe = path.basename(runId);
-  if (!safe.startsWith('result ')) {
-    throw new Error('Invalid result run id');
-  }
-  return path.join(SURFACE_ATOMS_PATH, safe);
+  return path.join(SURFACE_ATOMS_PATH, path.basename(runId));
+}
+
+export async function rememberRunDir(runId, absoluteDir) {
+  await setRunLocation(runId, absoluteDir);
 }
 
 export async function getResultHtmlPath(runId) {
-  const dir = resultDirPath(runId);
+  const dir = await resolveRunDir(runId);
   const files = await fs.readdir(dir);
   const html = files.find((f) => f.endsWith('.html'));
   if (!html) return null;
   return path.join(dir, html);
 }
 
+export async function listResultFiles(runId) {
+  const dir = await resolveRunDir(runId);
+  const files = await fs.readdir(dir);
+  return { dirPath: dir, files };
+}
+
+export async function getResultFilePath(runId, filename) {
+  const base = path.basename(filename);
+  const dir = await resolveRunDir(runId);
+  const full = path.join(dir, base);
+  if (!full.startsWith(dir)) throw new Error('Invalid path');
+  await fs.access(full);
+  return full;
+}
+
 export async function parseResultXlsx(runId) {
-  const dir = resultDirPath(runId);
+  const dir = await resolveRunDir(runId);
   const files = await fs.readdir(dir);
   const xlsxName = files.find((f) => f.endsWith('.xlsx'));
   if (!xlsxName) return null;
 
   const buf = await fs.readFile(path.join(dir, xlsxName));
   const rows = await readXlsxFile(buf);
-  if (rows.length < 2) return { headers: [], data: [], sheetName: 'Sheet1' };
+  if (rows.length < 2) return { headers: [], data: [], sheetName: 'Sheet1', fileName: xlsxName };
 
   const headers = rows[0].map((h) => (h == null ? '' : String(h)));
   const data = rows.slice(1).map((row) => {
@@ -66,7 +196,21 @@ export async function parseResultXlsx(runId) {
     return obj;
   });
 
-  return { headers, data, sheetName: 'Sheet1' };
+  return { headers, data, sheetName: 'Sheet1', fileName: xlsxName };
+}
+
+export function xlsxDataToCsv(xlsxData) {
+  if (!xlsxData?.headers?.length) return '';
+  const esc = (v) => {
+    const s = v == null ? '' : String(v);
+    if (/[",\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+    return s;
+  };
+  const lines = [xlsxData.headers.map(esc).join(',')];
+  for (const row of xlsxData.data) {
+    lines.push(xlsxData.headers.map((h) => esc(row[h])).join(','));
+  }
+  return `${lines.join('\n')}\n`;
 }
 
 const PREFERRED_CHART_KEYS = [

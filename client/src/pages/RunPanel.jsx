@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { api } from '../api';
 import SweepPanel from '../components/SweepPanel';
@@ -13,8 +13,17 @@ function configSummary(config) {
   return { names, n, qs, scheme };
 }
 
+function formatWall(sec) {
+  if (sec == null || !Number.isFinite(sec)) return '—';
+  if (sec < 60) return `${sec.toFixed(1)} с`;
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${m} мин ${s} с`;
+}
+
 export default function RunPanel() {
   const location = useLocation();
+  const eventSourceRef = useRef(null);
   const [health, setHealth] = useState(null);
   const [simConfig, setSimConfig] = useState(null);
   const [configPath, setConfigPath] = useState('');
@@ -22,11 +31,15 @@ export default function RunPanel() {
   const [dirty, setDirty] = useState(getDirtyState());
   const [temperature, setTemperature] = useState(300);
   const [simulationTime, setSimulationTime] = useState('1e-6');
+  const [experimentsRoot, setExperimentsRoot] = useState('');
+  const [experimentName, setExperimentName] = useState('');
   const [busy, setBusy] = useState(null);
   const [log, setLog] = useState('');
   const [lastRun, setLastRun] = useState(null);
   const [lastRunContext, setLastRunContext] = useState(null);
   const [error, setError] = useState(null);
+  const [runPhase, setRunPhase] = useState('idle');
+  const [progress, setProgress] = useState(null);
 
   const refreshRunContext = useCallback(async () => {
     const ready = await api.runReadiness();
@@ -36,15 +49,25 @@ export default function RunPanel() {
   }, []);
 
   useEffect(() => {
-  const unsub = subscribeDirty(setDirty);
+    const unsub = subscribeDirty(setDirty);
     return unsub;
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      eventSourceRef.current?.close();
+    };
   }, []);
 
   useEffect(() => {
     if (location.pathname !== '/run') return;
     setError(null);
-    Promise.all([api.health(), refreshRunContext()])
-      .then(([h]) => setHealth(h))
+    Promise.all([api.health(), refreshRunContext(), api.getExperimentSettings()])
+      .then(([h, , exp]) => {
+        setHealth(h);
+        setExperimentsRoot(exp.experimentsRoot || '');
+        setExperimentName(exp.experimentName || '');
+      })
       .catch((e) => setError(e.message));
   }, [location.pathname, refreshRunContext]);
 
@@ -52,6 +75,14 @@ export default function RunPanel() {
     const block = `=== ${label} (exit ${result.code}) ===\n${result.stdout || ''}\n${result.stderr || ''}\n`;
     setLog((prev) => prev + block);
     return result;
+  };
+
+  const persistExperimentSettings = async () => {
+    try {
+      await api.saveExperimentSettings({ experimentsRoot, experimentName });
+    } catch (e) {
+      setError(e.message);
+    }
   };
 
   const handleBuild = async () => {
@@ -97,28 +128,104 @@ export default function RunPanel() {
 
     setBusy('run');
     setError(null);
+    setRunPhase('running');
+    setProgress(null);
     const t = parseFloat(String(simulationTime).replace(/_/g, ''));
     if (!Number.isFinite(t)) {
       setError('Некорректное время симуляции');
       setBusy(null);
+      setRunPhase('idle');
       return;
     }
+
     try {
+      await persistExperimentSettings();
       await refreshRunContext();
-      const r = await api.goRun(temperature, t);
-      appendLog('go run', r);
-      if (r.runContext) setLastRunContext(r.runContext);
-      if (r.latestRun) setLastRun(r.latestRun);
-      if (r.success) await refreshRunContext();
-      if (!r.success) setError('Симуляция завершилась с ошибкой');
+      setLastRunContext(null);
+
+      const { jobId } = await api.goRunAsync(temperature, t, {
+        experimentsRoot: experimentsRoot.trim() || undefined,
+        experimentName: experimentName.trim() || undefined,
+      });
+
+      eventSourceRef.current?.close();
+      const es = new EventSource(api.runJobEventsUrl(jobId));
+      eventSourceRef.current = es;
+
+      es.onmessage = (ev) => {
+        let msg;
+        try {
+          msg = JSON.parse(ev.data);
+        } catch {
+          return;
+        }
+        if (msg.event === 'log' && msg.line) {
+          setLog((prev) => prev + `${msg.line}\n`);
+          if (msg.percent != null) {
+            setProgress((p) => ({ ...p, percent: msg.percent }));
+          }
+        }
+        if (msg.event === 'progress') {
+          setProgress(msg);
+        }
+        if (msg.event === 'run_dir') {
+          setLog((prev) => prev + `Папка результата: ${msg.path}\n`);
+        }
+        if (msg.event === 'finished') {
+          es.close();
+          setBusy(null);
+          if (msg.success) {
+            setRunPhase('success');
+            setProgress((p) => ({ ...p, percent: 100, wallElapsedSec: msg.wallElapsedSec }));
+            appendLog('go run', {
+              code: 0,
+              stdout: msg.stdout || '',
+              stderr: msg.stderr || '',
+            });
+            api.listResults().then((runs) => {
+              const hit = runs.find((r) => r.id === msg.runId) || runs[0];
+              if (hit) setLastRun(hit);
+            });
+            refreshRunContext();
+          } else {
+            setRunPhase('failed');
+            setError(msg.error || 'Симуляция завершилась с ошибкой');
+            appendLog('go run', {
+              code: msg.code ?? 1,
+              stdout: msg.stdout || '',
+              stderr: msg.stderr || msg.error || '',
+            });
+          }
+        }
+      };
+
+      es.onerror = () => {
+        es.close();
+        setBusy((b) => {
+          if (b === 'run') {
+            setRunPhase('failed');
+            setError('Поток прогресса оборван (SSE)');
+            return null;
+          }
+          return b;
+        });
+      };
     } catch (e) {
       setError(e.message);
-    } finally {
+      setRunPhase('failed');
       setBusy(null);
     }
   };
 
   const needsBuild = buildStatus?.needsGoBuild;
+  const schemeStale = buildStatus?.schemeNeedsAttention;
+  const tEnd = parseFloat(String(simulationTime).replace(/_/g, ''));
+  const simTime = progress?.simulatedTime;
+  const pct =
+    progress?.percent ??
+    (Number.isFinite(simTime) && Number.isFinite(tEnd) && tEnd > 0
+      ? Math.min(100, (simTime / tEnd) * 100)
+      : null);
 
   return (
     <>
@@ -139,20 +246,28 @@ export default function RunPanel() {
       {(dirty.configDirty || dirty.schemeDirty) && (
         <div className="alert alert-warn">
           Несохранённые правки в{' '}
-          {dirty.configDirty && (
-            <Link to="/config">конфигурации</Link>
-          )}
+          {dirty.configDirty && <Link to="/config">конфигурации</Link>}
           {dirty.configDirty && dirty.schemeDirty && ' и '}
           {dirty.schemeDirty && <Link to="/">схеме</Link>}. Сохраните файлы перед запуском, иначе
           прогон возьмёт старые данные с диска.
         </div>
       )}
 
-      {needsBuild && (
+      {(needsBuild || schemeStale) && (
         <div className="alert alert-warn">
-          Исходники Go новее бинарника <code>surface-atoms</code> — выполните{' '}
-          <strong>go build</strong>, если запускаете скомпилированный файл вручную. Кнопка «Запустить
-          симуляцию» использует <code>go run</code> и YAML-схемы без пересборки.
+          {needsBuild && (
+            <>
+              Исходники Go новее бинарника <code>surface-atoms</code> — выполните{' '}
+              <strong>go build</strong> для актуального бинарника.{' '}
+            </>
+          )}
+          {schemeStale && (
+            <>
+              Файл схемы <code>{buildStatus.schemePath}</code> изменён после последней сборки —
+              при ручном запуске бинарника пересоберите проект.{' '}
+            </>
+          )}
+          Кнопка «Запустить симуляцию» использует <code>go run</code> и YAML на диске.
         </div>
       )}
 
@@ -177,6 +292,66 @@ export default function RunPanel() {
           <button type="button" className="btn" onClick={() => refreshRunContext()} disabled={!!busy}>
             Обновить с диска
           </button>
+        </div>
+      )}
+
+      <div className="card" style={{ marginBottom: '1rem' }}>
+        <h3>Папка эксперимента (необязательно)</h3>
+        <p className="hint">
+          Если указать корень и имя, результат будет перенесён в{' '}
+          <code>&lt;корень&gt;/&lt;имя&gt;/&lt;папка прогона&gt;</code>. Настройки сохраняются на
+          сервере.
+        </p>
+        <div className="field">
+          <label>Корневая папка экспериментов</label>
+          <input
+            className="ui-input mono"
+            value={experimentsRoot}
+            onChange={(e) => setExperimentsRoot(e.target.value)}
+            onBlur={persistExperimentSettings}
+            placeholder="/home/user/science/experiments"
+          />
+        </div>
+        <div className="field">
+          <label>Имя эксперимента</label>
+          <input
+            className="ui-input"
+            value={experimentName}
+            onChange={(e) => setExperimentName(e.target.value)}
+            onBlur={persistExperimentSettings}
+            placeholder="marinov_N_O_series_1"
+          />
+        </div>
+      </div>
+
+      {runPhase !== 'idle' && (
+        <div
+          className={`alert ${
+            runPhase === 'running'
+              ? 'alert-warn'
+              : runPhase === 'success'
+                ? 'alert-success'
+                : 'alert-error'
+          }`}
+        >
+          <strong>
+            {runPhase === 'running' && 'Симуляция выполняется…'}
+            {runPhase === 'success' && 'Симуляция завершена'}
+            {runPhase === 'failed' && 'Симуляция не удалась'}
+          </strong>
+          {pct != null && (
+            <div style={{ marginTop: '0.5rem' }}>
+              <div className="progress-bar">
+                <div className="progress-bar-fill" style={{ width: `${Math.min(100, pct)}%` }} />
+              </div>
+              <p className="hint" style={{ marginBottom: 0 }}>
+                Прогресс: {pct.toFixed(1)}% · модельное время{' '}
+                {simTime != null ? simTime.toExponential(3) : '—'} /{' '}
+                {Number.isFinite(tEnd) ? tEnd.toExponential(3) : '—'} с · прошло{' '}
+                {formatWall(progress?.wallElapsedSec)}
+              </p>
+            </div>
+          )}
         </div>
       )}
 
@@ -226,7 +401,7 @@ export default function RunPanel() {
           <div className="btn-row">
             <button
               type="button"
-              className={`btn${needsBuild ? ' btn-warn' : ''}`}
+              className={`btn${needsBuild || schemeStale ? ' btn-warn' : ''}`}
               onClick={handleBuild}
               disabled={!!busy}
             >
