@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useSyncedEditorTabs } from '../lib/useSyncedEditorTabs';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
+import { setSchemeDirty } from '../lib/studioDirty';
 import ExpressionField from '../components/ExpressionField';
 import SelectWrap from '../components/SelectWrap';
 
@@ -213,6 +214,7 @@ export default function SchemeEditor() {
   const [message, setMessage] = useState(null);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [unsaved, setUnsaved] = useState(false);
   const [newOpen, setNewOpen] = useState(false);
   const [newName, setNewName] = useState('scheme_new.yaml');
   const [newTemplate, setNewTemplate] = useState('empty');
@@ -230,12 +232,19 @@ export default function SchemeEditor() {
       setFilename(data.filename);
       setScheme(data.scheme);
       setYamlText(data.text);
+      setSchemeDirty(false);
+      setUnsaved(false);
     } catch (e) {
       setError(e.message);
     } finally {
       setLoading(false);
     }
   }, []);
+
+  const markDirty = () => {
+    setSchemeDirty(true);
+    setUnsaved(true);
+  };
 
   useEffect(() => {
     loadList();
@@ -280,6 +289,8 @@ export default function SchemeEditor() {
       setYamlText(text);
       if (saved) setScheme(saved);
       setMessage(`Сохранено: configs/${filename}`);
+      setSchemeDirty(false);
+      setUnsaved(false);
     } catch (e) {
       setError(e.message);
     }
@@ -327,6 +338,11 @@ export default function SchemeEditor() {
       </p>
 
       {error && <div className="alert alert-error">{error}</div>}
+      {unsaved && (
+        <div className="alert alert-warn">
+          Схема изменена, но не сохранена на диск. Сохраните файл схемы до запуска симуляции.
+        </div>
+      )}
       {message && <div className="alert alert-success">{message}</div>}
 
       <div className="card">
@@ -416,7 +432,13 @@ export default function SchemeEditor() {
       </div>
 
       {tab === 'form' ? (
-        <SchemeForm scheme={scheme} onChange={setScheme} />
+        <SchemeForm
+          scheme={scheme}
+          onChange={(next) => {
+            markDirty();
+            setScheme(next);
+          }}
+        />
       ) : (
         <div className="card">
           <div className="field">
@@ -424,7 +446,10 @@ export default function SchemeEditor() {
             <textarea
               className="ui-textarea mono"
               value={yamlText}
-              onChange={(e) => setYamlText(e.target.value)}
+              onChange={(e) => {
+                markDirty();
+                setYamlText(e.target.value);
+              }}
               spellCheck={false}
             />
           </div>

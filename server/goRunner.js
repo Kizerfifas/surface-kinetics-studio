@@ -1,6 +1,8 @@
 import { spawn } from 'child_process';
 import path from 'path';
 import { SURFACE_ATOMS_PATH } from './config.js';
+import { readConfigForRun, writeRunSnapshot } from './runSnapshot.js';
+import { listResultRuns, resultDirPath } from './results.js';
 
 /**
  * Run a command in surface-atoms directory.
@@ -46,10 +48,29 @@ export async function goTest() {
 
 /** Run simulation: go run . <temperature> <simulationTime> */
 export async function runSimulation(temperature, simulationTime) {
+  const runContext = await readConfigForRun();
   const timeStr = String(simulationTime);
-  return runInSurfaceAtoms(['go', 'run', '.', String(temperature), timeStr], {
+  const result = await runInSurfaceAtoms(['go', 'run', '.', String(temperature), timeStr], {
     timeoutMs: 600_000,
   });
+
+  if (result.code === 0) {
+    try {
+      const runs = await listResultRuns();
+      const latest = runs[0];
+      if (latest?.id) {
+        await writeRunSnapshot(resultDirPath(latest.id), {
+          temperature,
+          simulationTime,
+          runContext,
+        });
+      }
+    } catch {
+      /* snapshot is best-effort; run output still valid */
+    }
+  }
+
+  return { ...result, runContext };
 }
 
 /** Merge HTML charts from multiple result folders (two-component runs). */

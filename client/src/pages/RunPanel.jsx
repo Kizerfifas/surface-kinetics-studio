@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { api } from '../api';
 import SweepPanel from '../components/SweepPanel';
+import { getDirtyState, subscribeDirty } from '../lib/studioDirty';
 
 function configSummary(config) {
   if (!config) return null;
@@ -13,23 +14,39 @@ function configSummary(config) {
 }
 
 export default function RunPanel() {
+  const location = useLocation();
   const [health, setHealth] = useState(null);
   const [simConfig, setSimConfig] = useState(null);
+  const [configPath, setConfigPath] = useState('');
+  const [buildStatus, setBuildStatus] = useState(null);
+  const [dirty, setDirty] = useState(getDirtyState());
   const [temperature, setTemperature] = useState(300);
   const [simulationTime, setSimulationTime] = useState('1e-6');
   const [busy, setBusy] = useState(null);
   const [log, setLog] = useState('');
   const [lastRun, setLastRun] = useState(null);
+  const [lastRunContext, setLastRunContext] = useState(null);
   const [error, setError] = useState(null);
 
-  useEffect(() => {
-    Promise.all([api.health(), api.getConfig()])
-      .then(([h, cfg]) => {
-        setHealth(h);
-        setSimConfig(cfg.config);
-      })
-      .catch((e) => setError(e.message));
+  const refreshRunContext = useCallback(async () => {
+    const ready = await api.runReadiness();
+    setSimConfig(ready.runContext.config);
+    setConfigPath(ready.runContext.configPath);
+    setBuildStatus(ready.build);
   }, []);
+
+  useEffect(() => {
+  const unsub = subscribeDirty(setDirty);
+    return unsub;
+  }, []);
+
+  useEffect(() => {
+    if (location.pathname !== '/run') return;
+    setError(null);
+    Promise.all([api.health(), refreshRunContext()])
+      .then(([h]) => setHealth(h))
+      .catch((e) => setError(e.message));
+  }, [location.pathname, refreshRunContext]);
 
   const appendLog = (label, result) => {
     const block = `=== ${label} (exit ${result.code}) ===\n${result.stdout || ''}\n${result.stderr || ''}\n`;
@@ -44,6 +61,7 @@ export default function RunPanel() {
       const r = await api.goBuild();
       appendLog('go build', r);
       if (!r.success) setError('Сборка завершилась с ошибкой');
+      else await refreshRunContext();
     } catch (e) {
       setError(e.message);
     } finally {
@@ -66,6 +84,17 @@ export default function RunPanel() {
   };
 
   const handleRun = async () => {
+    if (dirty.configDirty || dirty.schemeDirty) {
+      const parts = [];
+      if (dirty.configDirty) parts.push('конфигурация');
+      if (dirty.schemeDirty) parts.push('схема');
+      const ok = window.confirm(
+        `В редакторе есть несохранённые изменения (${parts.join(' и ')}). ` +
+          'Симуляция использует файлы на диске. Всё равно запустить?',
+      );
+      if (!ok) return;
+    }
+
     setBusy('run');
     setError(null);
     const t = parseFloat(String(simulationTime).replace(/_/g, ''));
@@ -75,9 +104,12 @@ export default function RunPanel() {
       return;
     }
     try {
+      await refreshRunContext();
       const r = await api.goRun(temperature, t);
       appendLog('go run', r);
+      if (r.runContext) setLastRunContext(r.runContext);
       if (r.latestRun) setLastRun(r.latestRun);
+      if (r.success) await refreshRunContext();
       if (!r.success) setError('Симуляция завершилась с ошибкой');
     } catch (e) {
       setError(e.message);
@@ -86,19 +118,47 @@ export default function RunPanel() {
     }
   };
 
+  const needsBuild = buildStatus?.needsGoBuild;
+
   return (
     <>
       <h1 className="page-title">Запуск симуляции</h1>
       <p className="page-desc">
-        Сборка и тесты Go-проекта surface-atoms, затем KMC-симуляция. Рабочая директория:{' '}
-        <code className="mono">{health?.surfaceAtomsPath || '…'}</code>
-        {' · '}
+        Сборка и тесты Go-проекта surface-atoms, затем KMC-симуляция (`go run` — читает{' '}
+        <code className="mono">config.yaml</code> из каталога ниже).{' '}
         <Link to="/config">Настроить config.yaml →</Link>
       </p>
 
+      {health && (
+        <p className="hint mono" style={{ marginTop: 0 }}>
+          surface-atoms: {health.surfaceAtomsPath}
+          {configPath ? ` · config: ${configPath}` : ''}
+        </p>
+      )}
+
+      {(dirty.configDirty || dirty.schemeDirty) && (
+        <div className="alert alert-warn">
+          Несохранённые правки в{' '}
+          {dirty.configDirty && (
+            <Link to="/config">конфигурации</Link>
+          )}
+          {dirty.configDirty && dirty.schemeDirty && ' и '}
+          {dirty.schemeDirty && <Link to="/">схеме</Link>}. Сохраните файлы перед запуском, иначе
+          прогон возьмёт старые данные с диска.
+        </div>
+      )}
+
+      {needsBuild && (
+        <div className="alert alert-warn">
+          Исходники Go новее бинарника <code>surface-atoms</code> — выполните{' '}
+          <strong>go build</strong>, если запускаете скомпилированный файл вручную. Кнопка «Запустить
+          симуляцию» использует <code>go run</code> и YAML-схемы без пересборки.
+        </div>
+      )}
+
       {simConfig && (
         <div className="card config-summary">
-          <strong>Текущая конфигурация</strong>
+          <strong>Текущая конфигурация на диске</strong>
           <ul>
             <li>
               Компоненты:{' '}
@@ -110,7 +170,13 @@ export default function RunPanel() {
               Схема: <code>{configSummary(simConfig).scheme}</code>
             </li>
             <li>Квази-стационар: {configSummary(simConfig).qs}</li>
+            <li>
+              fDensity: <code className="mono">{simConfig.consts?.fDensity}</code>
+            </li>
           </ul>
+          <button type="button" className="btn" onClick={() => refreshRunContext()} disabled={!!busy}>
+            Обновить с диска
+          </button>
         </div>
       )}
 
@@ -119,6 +185,12 @@ export default function RunPanel() {
         <div className="alert alert-success">
           Последний прогон: <strong>{lastRun.name}</strong>{' '}
           <Link to={`/results/${encodeURIComponent(lastRun.id)}`}>Открыть результаты →</Link>
+          {lastRunContext && (
+            <div className="hint" style={{ marginTop: '0.35rem' }}>
+              Использованы элементы: {lastRunContext.elementNames?.join(' + ')} · T={temperature} K ·
+              t_end={simulationTime} с
+            </div>
+          )}
         </div>
       )}
 
@@ -152,7 +224,12 @@ export default function RunPanel() {
             />
           </div>
           <div className="btn-row">
-            <button type="button" className="btn" onClick={handleBuild} disabled={!!busy}>
+            <button
+              type="button"
+              className={`btn${needsBuild ? ' btn-warn' : ''}`}
+              onClick={handleBuild}
+              disabled={!!busy}
+            >
               {busy === 'build' ? 'Сборка…' : 'go build'}
             </button>
             <button type="button" className="btn" onClick={handleTest} disabled={!!busy}>

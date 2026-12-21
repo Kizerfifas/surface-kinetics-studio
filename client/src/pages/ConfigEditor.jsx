@@ -3,6 +3,7 @@ import { api } from '../api';
 import SelectWrap from '../components/SelectWrap';
 import DatabasePanel from '../components/DatabasePanel';
 import { useSyncedEditorTabs } from '../lib/useSyncedEditorTabs';
+import { setConfigDirty } from '../lib/studioDirty';
 
 const CHECK_PARAM_NAMES = ['densityF', 'densityS', 'density', 'atomsOnSurface'];
 
@@ -232,6 +233,7 @@ export default function ConfigEditor() {
   const [message, setMessage] = useState(null);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [unsaved, setUnsaved] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -241,6 +243,8 @@ export default function ConfigEditor() {
       setConfig(c);
       setYamlText(text);
       setSchemeFiles(files);
+      setConfigDirty(false);
+      setUnsaved(false);
     } catch (e) {
       setError(e.message);
     } finally {
@@ -252,7 +256,15 @@ export default function ConfigEditor() {
     load();
   }, [load]);
 
-  const setSimulating = (simulating) => setConfig((c) => ({ ...c, simulating }));
+  const markDirty = () => {
+    setConfigDirty(true);
+    setUnsaved(true);
+  };
+
+  const setSimulating = (simulating) => {
+    markDirty();
+    setConfig((c) => ({ ...c, simulating }));
+  };
 
   const applyPreset = async (preset) => {
     setError(null);
@@ -261,6 +273,8 @@ export default function ConfigEditor() {
       setConfig(c);
       setYamlText(text);
       setMessage(preset === 'two' ? 'Пресет: N + O (двухкомпонентная)' : 'Пресет: только N');
+      setConfigDirty(false);
+      setUnsaved(false);
     } catch (e) {
       setError(e.message);
     }
@@ -303,6 +317,8 @@ export default function ConfigEditor() {
       setConfig(c);
       setYamlText(text);
       setMessage('config.yaml сохранён');
+      setConfigDirty(false);
+      setUnsaved(false);
     } catch (e) {
       setError(e.message);
     }
@@ -323,6 +339,12 @@ export default function ConfigEditor() {
       </p>
 
       {error && <div className="alert alert-error">{error}</div>}
+      {unsaved && (
+        <div className="alert alert-warn">
+          Есть несохранённые изменения. Симуляция читает файл на диске — нажмите «Сохранить», иначе
+          прогон использует старый config.yaml.
+        </div>
+      )}
       {message && <div className="alert alert-success">{message}</div>}
 
       <div className="card">
@@ -345,6 +367,8 @@ export default function ConfigEditor() {
           setConfig(fresh);
           setYamlText(text);
           setMessage('База параметров записана в config.yaml');
+          setConfigDirty(false);
+          setUnsaved(false);
         }}
       />
 
@@ -358,7 +382,9 @@ export default function ConfigEditor() {
         <button type="button" className="btn btn-primary" style={{ marginLeft: 'auto' }} onClick={save}>
           Сохранить
         </button>
-        <span className="tabs-sync-hint">Синхронизация при смене вкладки</span>
+        <span className="tabs-sync-hint">
+          Синхронизация при смене вкладки · на диск пишет только «Сохранить» (или пресет / база)
+        </span>
       </div>
 
       {tab === 'form' ? (
@@ -371,12 +397,13 @@ export default function ConfigEditor() {
                 <select
                   className="ui-select"
                   value={schemeBasename}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    markDirty();
                     setConfig((c) => ({
                       ...c,
                       schemePath: e.target.value ? `configs/${e.target.value}` : '',
-                    }))
-                  }
+                    }));
+                  }}
                 >
                   <option value="">— без схемы (legacy Fill) —</option>
                   {schemeFiles.map((f) => (
@@ -395,24 +422,36 @@ export default function ConfigEditor() {
               <NumInput
                 label="fDensity"
                 value={config.consts.fDensity}
-                onChange={(v) => setConfig((c) => ({ ...c, consts: { ...c.consts, fDensity: v } }))}
+                onChange={(v) => {
+                  markDirty();
+                  setConfig((c) => ({ ...c, consts: { ...c.consts, fDensity: v } }));
+                }}
               />
               <NumInput
                 label="fi"
                 value={config.consts.fi}
-                onChange={(v) => setConfig((c) => ({ ...c, consts: { ...c.consts, fi: v } }))}
+                onChange={(v) => {
+                  markDirty();
+                  setConfig((c) => ({ ...c, consts: { ...c.consts, fi: v } }));
+                }}
               />
               <NumInput
                 label="sDensity"
                 value={config.consts.sDensity}
-                onChange={(v) => setConfig((c) => ({ ...c, consts: { ...c.consts, sDensity: v } }))}
+                onChange={(v) => {
+                  markDirty();
+                  setConfig((c) => ({ ...c, consts: { ...c.consts, sDensity: v } }));
+                }}
               />
             </div>
           </section>
 
           <ElementsSection
             elements={config.elements}
-            onChange={(elements) => setConfig((c) => ({ ...c, elements }))}
+            onChange={(elements) => {
+              markDirty();
+              setConfig((c) => ({ ...c, elements }));
+            }}
           />
 
           <section className="card">
@@ -453,7 +492,10 @@ export default function ConfigEditor() {
             <textarea
               className="ui-textarea mono"
               value={yamlText}
-              onChange={(e) => setYamlText(e.target.value)}
+              onChange={(e) => {
+                markDirty();
+                setYamlText(e.target.value);
+              }}
               spellCheck={false}
             />
           </div>
