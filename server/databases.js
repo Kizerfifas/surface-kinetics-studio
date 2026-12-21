@@ -2,7 +2,12 @@ import fs from 'fs/promises';
 import path from 'path';
 import yaml from 'js-yaml';
 import { fileURLToPath } from 'url';
-import { normalizeConfig, readSimConfig, writeSimConfig } from './simConfig.js';
+import {
+  normalizeConfig,
+  readSimConfig,
+  writeSimConfig,
+  listConfigChanges,
+} from './simConfig.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DATABASES_DIR = path.join(__dirname, '../databases');
@@ -101,7 +106,9 @@ export function mergeDatabaseIntoConfig(config, data, kind, elementName) {
 export async function applyDatabaseEntry(id, { elementName } = {}) {
   const { kind, data } = await getDatabaseEntry(id);
   const { config } = await readSimConfig();
+  const before = normalizeConfig(config);
   const next = mergeDatabaseIntoConfig(config, data, kind, elementName);
   const out = await writeSimConfig(next);
-  return { config: out.config, applied: id, kind };
+  const changedPaths = listConfigChanges(before, out.config);
+  return { config: out.config, applied: id, kind, changedPaths };
 }

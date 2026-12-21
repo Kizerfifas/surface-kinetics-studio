@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "note": "Стандартная схема Marinov: пять основных частот r1–r5. Рекомбинация L–H и десорбция после диффузии — исходы r5, без отдельного r и без продвижения времени.",
+  "rates": [
+    {
+      "id": "r1",
+      "label": "Адсорбция на F-центрах",
+      "description": "Поток атомов газа на несатурационные центры F; частота пропорциональна Φ/(F_density+S_density).",
+      "reaction": "X(g) + *F → X*F",
+      "event_type": "adsorption_F",
+      "formula_note": "adsorption_flux() или atomFlux / (F_density + S_density)"
+    },
+    {
+      "id": "r2",
+      "label": "Десорбция с F",
+      "description": "Термическая десорбция адсорбата с F-центра (Arrhenius по Edes, Vdes).",
+      "reaction": "X*F → X(g) + *F",
+      "event_type": "desorption_F",
+      "formula_note": "arrhenius(Vdes, Edes)"
+    },
+    {
+      "id": "r3",
+      "label": "Адсорбция на S-центрах",
+      "description": "Тот же поток на сатурационные центры S.",
+      "reaction": "X(g) + *S → X*S",
+      "event_type": "adsorption_S",
+      "formula_note": "adsorption_flux()"
+    },
+    {
+      "id": "r4",
+      "label": "Рекомбинация Эли–Ридела",
+      "description": "Реакция газофазного/подвижного X с адсорбированным на S (барьер Er).",
+      "reaction": "X*S + X → продукты (E–R)",
+      "event_type": "recomb_ER",
+      "formula_note": "er_with_r3(Er) = per(Er)·r3"
+    },
+    {
+      "id": "r5",
+      "label": "Поверхностная диффузия",
+      "description": "Прыжки адсорбата по F; исходы — остаться, десорбция (как r2), рекомбинация L–H (plh) без отдельной частоты.",
+      "reaction": "X*F → X*F' (диффузия)",
+      "event_type": "diffusion",
+      "formula_note": "arrhenius(Vdif, Edif)"
+    }
+  ],
+  "probabilities": [
+    {
+      "id": "recomb_S",
+      "label": "Вероятность E–R на S",
+      "description": "per(Er) для исхода рекомбинации на S после диффузии или в схеме событий."
+    },
+    {
+      "id": "recomb_F",
+      "label": "Вероятность L–H на F",
+      "description": "plh(Erlh) после диффузии — не отдельный rate, не сдвигает время симуляции."
+    }
+  ]
+}

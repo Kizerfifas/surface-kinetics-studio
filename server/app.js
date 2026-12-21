@@ -20,6 +20,7 @@ import {
   mergeRegistries,
   validateSchemeExpressions,
 } from './schemes.js';
+import { collectSchemeWarnings, loadReactionCatalog } from './schemeValidator.js';
 import {
   listResultRuns,
   getResultHtmlPath,
@@ -117,15 +118,28 @@ app.post('/api/schemes/create', async (req, res) => {
   }
 });
 
-app.post('/api/schemes/validate', (req, res) => {
+app.post('/api/schemes/validate', async (req, res) => {
   try {
-    const { yaml: rawYaml, scheme } = req.body;
-    if (rawYaml != null) yamlToScheme(rawYaml);
-    else if (scheme) validateSchemeExpressions(scheme);
-    else throw new Error('Provide yaml or scheme');
-    res.json({ valid: true });
+    const { yaml: rawYaml, scheme: schemeBody } = req.body;
+    const scheme = rawYaml != null ? yamlToScheme(rawYaml) : schemeBody;
+    if (!scheme) throw new Error('Provide yaml or scheme');
+    if (rawYaml == null && schemeBody) validateSchemeExpressions(schemeBody);
+    const { warnings, errors } = await collectSchemeWarnings(scheme);
+    if (errors.length) {
+      return res.status(400).json({ valid: false, error: errors.join('; '), warnings });
+    }
+    res.json({ valid: true, warnings });
   } catch (e) {
     res.status(400).json({ valid: false, error: e.message });
+  }
+});
+
+app.get('/api/schemes/reaction-catalog', async (_req, res) => {
+  try {
+    const catalog = await loadReactionCatalog();
+    res.json(catalog);
+  } catch (e) {
+    res.status(500).json({ error: e.message });
   }
 });
 

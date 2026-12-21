@@ -26,15 +26,47 @@ const EVENT_TYPES = [
   'diffusion',
 ];
 
+const RATE_UI_META = {
+  r1: {
+    label: 'Адсорбция на F-центрах',
+    description: 'Поток атомов на несатурационные центры F.',
+    reaction: 'X(g) + *F → X*F',
+  },
+  r2: {
+    label: 'Десорбция с F',
+    description: 'Термическая десорбция с F-центра (Arrhenius).',
+    reaction: 'X*F → X(g) + *F',
+  },
+  r3: {
+    label: 'Адсорбция на S-центрах',
+    description: 'Поток на сатурационные центры S.',
+    reaction: 'X(g) + *S → X*S',
+  },
+  r4: {
+    label: 'Рекомбинация Эли–Ридела',
+    description: 'E–R с барьером Er.',
+    reaction: 'X*S + X → продукты',
+  },
+  r5: {
+    label: 'Поверхностная диффузия',
+    description: 'Прыжки по F; L–H и десорбция после диффузии — исходы, без отдельного rate.',
+    reaction: 'X*F → X*F′',
+  },
+};
+
+function rateRow(id, expr) {
+  return { id, expr, ...RATE_UI_META[id] };
+}
+
 /** Starter scheme (Marinov-style presets, valid events). */
 export function emptyScheme() {
   return {
     rates: [
-      { id: 'r1', expr: 'adsorption_flux()' },
-      { id: 'r2', expr: 'arrhenius(Vdes, Edes)' },
-      { id: 'r3', expr: 'adsorption_flux()' },
-      { id: 'r4', expr: 'er_with_r3(Er)' },
-      { id: 'r5', expr: 'arrhenius(Vdif, Edif)' },
+      rateRow('r1', 'adsorption_flux()'),
+      rateRow('r2', 'arrhenius(Vdes, Edes)'),
+      rateRow('r3', 'adsorption_flux()'),
+      rateRow('r4', 'er_with_r3(Er)'),
+      rateRow('r5', 'arrhenius(Vdif, Edif)'),
     ],
     probabilities: [
       { id: 'recomb_S', expr: 'per(Er)' },

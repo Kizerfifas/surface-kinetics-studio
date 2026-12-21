@@ -24,7 +24,33 @@ function schemeFunctionsToPresets(functions) {
   }));
 }
 
-function SchemeForm({ scheme, onChange }) {
+function RateInfoModal({ rate, onClose }) {
+  if (!rate) return null;
+  return (
+    <div className="modal-backdrop" role="presentation" onClick={onClose}>
+      <div className="modal-card" role="dialog" onClick={(e) => e.stopPropagation()}>
+        <h4>
+          {rate.id}: {rate.label || 'Скорость'}
+        </h4>
+        {rate.reaction && (
+          <p>
+            <strong>Реакция:</strong> <span className="mono">{rate.reaction}</span>
+          </p>
+        )}
+        {rate.description && <p>{rate.description}</p>}
+        <p className="hint">
+          Формула в YAML: <code className="mono">{rate.expr || '—'}</code>
+        </p>
+        <button type="button" className="btn btn-primary" onClick={onClose}>
+          Закрыть
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function SchemeForm({ scheme, onChange, catalog, validationWarnings }) {
+  const [rateInfo, setRateInfo] = useState(null);
   const updateRates = (idx, field, value) => {
     const rates = [...(scheme.rates || [])];
     rates[idx] = { ...rates[idx], [field]: value };
@@ -75,8 +101,21 @@ function SchemeForm({ scheme, onChange }) {
   const extraPresets = schemeFunctionsToPresets(scheme.functions);
   const presetProps = { extraPresets, schemeFunctions: scheme.functions || null };
 
+  const catalogById = Object.fromEntries((catalog?.rates || []).map((r) => [r.id, r]));
+
   return (
     <div className="scheme-form">
+      {validationWarnings?.length > 0 && (
+        <div className="alert alert-warn">
+          <strong>Предупреждения валидатора:</strong>
+          <ul className="warn-list">
+            {validationWarnings.map((w, i) => (
+              <li key={i}>{w}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <section className="card">
         <h3>Именованные пресеты</h3>
         <p className="hint" style={{ marginTop: 0 }}>
@@ -88,34 +127,62 @@ function SchemeForm({ scheme, onChange }) {
 
       <section className="card">
         <h3>Скорости (rates)</h3>
-        {(scheme.rates || []).map((r, i) => (
-          <div key={i} className="expr-row-block">
-            <div className="scheme-row expr-row-head">
-              <input
-                className="ui-input mono"
-                value={r.id}
-                onChange={(e) => updateRates(i, 'id', e.target.value)}
-                placeholder="id"
-                style={{ width: '4rem' }}
+        <p className="hint">
+          Стандарт Marinov: r1 — адсорбция F, r2 — десорбция, r3 — адсорбция S, r4 — E–R, r5 — диффузия
+          (частоты с⁻¹). Рекомбинация L–H и десорбция после диффузии —{' '}
+          <strong>исходы r5</strong>, отдельных rates и шага времени для них нет. Каталог:{' '}
+          <code>docs/reaction-catalog.md</code> в репозитории Studio.
+        </p>
+        {(scheme.rates || []).map((r, i) => {
+          const meta = catalogById[r.id] || {};
+          const label = r.label || meta.label;
+          return (
+            <div key={i} className="expr-row-block">
+              <div className="scheme-row expr-row-head rate-row-head">
+                <input
+                  className="ui-input mono"
+                  value={r.id}
+                  onChange={(e) => updateRates(i, 'id', e.target.value)}
+                  placeholder="id"
+                  style={{ width: '4rem' }}
+                />
+                {label && <span className="rate-human-label">{label}</span>}
+                <button
+                  type="button"
+                  className="btn btn-icon"
+                  title="Реакция и описание"
+                  onClick={() =>
+                    setRateInfo({
+                      ...meta,
+                      ...r,
+                      id: r.id,
+                      expr: r.expr,
+                    })
+                  }
+                >
+                  ?
+                </button>
+                <button type="button" className="btn" onClick={() => removeRate(i)} title="Удалить">
+                  ×
+                </button>
+              </div>
+              <ExpressionField
+                value={r.expr || ''}
+                onChange={(expr) => updateRates(i, 'expr', expr)}
+                context="rate"
+                rateIds={rateIds.slice(0, i)}
+                placeholder="arrhenius(Vdes, Edes) или Vdes * exp(-Edes / (R * T))"
+                {...presetProps}
               />
-              <button type="button" className="btn" onClick={() => removeRate(i)} title="Удалить">
-                ×
-              </button>
             </div>
-            <ExpressionField
-              value={r.expr || ''}
-              onChange={(expr) => updateRates(i, 'expr', expr)}
-              context="rate"
-              rateIds={rateIds.slice(0, i)}
-              placeholder="arrhenius(Vdes, Edes) или Vdes * exp(-Edes / (R * T))"
-              {...presetProps}
-            />
-          </div>
-        ))}
+          );
+        })}
         <button type="button" className="btn" onClick={addRate}>
           + Скорость
         </button>
       </section>
+
+      <RateInfoModal rate={rateInfo} onClose={() => setRateInfo(null)} />
 
       <section className="card">
         <h3>Вероятности (probabilities)</h3>
@@ -218,6 +285,8 @@ export default function SchemeEditor() {
   const [newOpen, setNewOpen] = useState(false);
   const [newName, setNewName] = useState('scheme_new.yaml');
   const [newTemplate, setNewTemplate] = useState('empty');
+  const [catalog, setCatalog] = useState(null);
+  const [validationWarnings, setValidationWarnings] = useState([]);
 
   const loadList = useCallback(async () => {
     const { files: f } = await api.listSchemes();
@@ -249,7 +318,21 @@ export default function SchemeEditor() {
   useEffect(() => {
     loadList();
     loadScheme('scheme_marinov.yaml');
+    api.getReactionCatalog().then(setCatalog).catch(() => setCatalog(null));
   }, [loadList, loadScheme]);
+
+  const refreshValidation = useCallback(async (schemeObj) => {
+    try {
+      const res = await api.validateScheme({ scheme: schemeObj });
+      setValidationWarnings(res.warnings || []);
+    } catch {
+      setValidationWarnings([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (scheme?.rates) refreshValidation(scheme);
+  }, [scheme, refreshValidation]);
 
   const syncFormToYaml = useCallback(async () => {
     const { yaml } = await api.serializeScheme(scheme);
@@ -284,7 +367,8 @@ export default function SchemeEditor() {
         const { yaml } = await api.serializeScheme(scheme);
         setYamlText(yaml);
       }
-      await api.validateScheme({ scheme: schemeToSave });
+      const validation = await api.validateScheme({ scheme: schemeToSave });
+      setValidationWarnings(validation.warnings || []);
       const { text, scheme: saved } = await api.saveScheme(filename, { scheme: schemeToSave });
       setYamlText(text);
       if (saved) setScheme(saved);
@@ -434,6 +518,8 @@ export default function SchemeEditor() {
       {tab === 'form' ? (
         <SchemeForm
           scheme={scheme}
+          catalog={catalog}
+          validationWarnings={validationWarnings}
           onChange={(next) => {
             markDirty();
             setScheme(next);
