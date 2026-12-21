@@ -76,6 +76,14 @@ describe('csv export helper', () => {
     });
     assert.ok(csv.includes('"hello, world"'));
   });
+
+  it('xlsxDataToCsv formats tiny simulation time', () => {
+    const csv = xlsxDataToCsv({
+      headers: ['Simulation time'],
+      data: [{ 'Simulation time': 2.5e-9 }],
+    });
+    assert.match(csv, /e/i);
+  });
 });
 
 describe('async run job API', () => {

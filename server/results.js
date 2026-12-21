@@ -1,6 +1,7 @@
 import fs from 'fs/promises';
 import path from 'path';
-import readXlsxFile from 'read-excel-file/node';
+import readXlsxFile, { readSheetNames } from 'read-excel-file/node';
+import { formatTableCellValue } from './tableFormat.js';
 import { SURFACE_ATOMS_PATH } from './config.js';
 import { readRunManifest } from './runSnapshot.js';
 import { readRunLocationIndex, setRunLocation } from './runLocations.js';
@@ -176,16 +177,10 @@ export async function getResultFilePath(runId, filename) {
   return full;
 }
 
-export async function parseResultXlsx(runId) {
-  const dir = await resolveRunDir(runId);
-  const files = await fs.readdir(dir);
-  const xlsxName = files.find((f) => f.endsWith('.xlsx'));
-  if (!xlsxName) return null;
-
-  const buf = await fs.readFile(path.join(dir, xlsxName));
-  const rows = await readXlsxFile(buf);
-  if (rows.length < 2) return { headers: [], data: [], sheetName: 'Sheet1', fileName: xlsxName };
-
+function rowsToTable(rows, sheetName) {
+  if (rows.length < 2) {
+    return { headers: [], data: [], sheetName };
+  }
   const headers = rows[0].map((h) => (h == null ? '' : String(h)));
   const data = rows.slice(1).map((row) => {
     const obj = {};
@@ -195,14 +190,53 @@ export async function parseResultXlsx(runId) {
     });
     return obj;
   });
+  return { headers, data, sheetName };
+}
 
-  return { headers, data, sheetName: 'Sheet1', fileName: xlsxName };
+export async function parseResultXlsx(runId, { sheetName: sheetFilter } = {}) {
+  const dir = await resolveRunDir(runId);
+  const files = await fs.readdir(dir);
+  const xlsxName = files.find((f) => f.endsWith('.xlsx'));
+  if (!xlsxName) return null;
+
+  const buf = await fs.readFile(path.join(dir, xlsxName));
+  const names = await readSheetNames(buf);
+  const sheetNames = names.length ? names : ['Sheet1'];
+  const sheets = [];
+  for (const name of sheetNames) {
+    const rows = await readXlsxFile(buf, { sheet: name });
+    sheets.push(rowsToTable(rows, name));
+  }
+
+  const active =
+    sheetFilter != null
+      ? sheets.find((s) => s.sheetName === sheetFilter) || sheets[0]
+      : sheets[0];
+
+  return {
+    headers: active?.headers ?? [],
+    data: active?.data ?? [],
+    sheetName: active?.sheetName ?? 'Sheet1',
+    sheetNames: sheets.map((s) => s.sheetName),
+    sheets,
+    fileName: xlsxName,
+  };
+}
+
+/** Tables to export (one or selected sheet). */
+export function pickXlsxExportSheets(xlsxData, sheetName) {
+  const sheets = xlsxData?.sheets?.length ? xlsxData.sheets : [xlsxData];
+  if (sheetName) {
+    const one = sheets.find((s) => s.sheetName === sheetName);
+    return one ? [one] : sheets.slice(0, 1);
+  }
+  return sheets;
 }
 
 export function xlsxDataToCsv(xlsxData) {
   if (!xlsxData?.headers?.length) return '';
   const esc = (v) => {
-    const s = v == null ? '' : String(v);
+    const s = v == null ? '' : formatTableCellValue(v);
     if (/[",\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
     return s;
   };

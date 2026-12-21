@@ -82,31 +82,40 @@ export function emptyScheme() {
   };
 }
 
-function sanitizeSchemeFilename(name) {
-  const base = path.basename(String(name || '').trim());
-  if (!base) throw new Error('Укажите имя файла');
-  if (!/^[a-zA-Z0-9_.-]+\.(yaml|yml)$/.test(base)) {
-    throw new Error('Имя: латиница, цифры, _, -, расширение .yaml или .yml');
+const SCHEME_NAME_RE = /^[a-zA-Z0-9_.-]+$/;
+
+export function normalizeSchemeFilename(name) {
+  const trimmed = String(name || '').trim();
+  if (!trimmed) throw new Error('Укажите имя файла');
+  const baseOnly = path.basename(trimmed).replace(/\.(ya?ml)$/i, '');
+  if (!SCHEME_NAME_RE.test(baseOnly)) {
+    throw new Error('Имя: только латиница, цифры, _, ., -');
   }
-  return base;
+  return `${baseOnly}.yaml`;
+}
+
+function sanitizeSchemeFilename(name) {
+  return normalizeSchemeFilename(name);
+}
+
+async function assertSchemeFileAvailable(full, safe, overwrite) {
+  try {
+    await fs.access(full);
+    if (!overwrite) throw new Error(`Файл уже существует: ${safe}`);
+  } catch (e) {
+    if (e.code === 'ENOENT') return;
+    throw e;
+  }
 }
 
 /**
  * Create a new scheme file (fails if exists).
  * @param {'empty'|'marinov'|'copy'} template
  */
-export async function createScheme(filename, { template = 'empty', source } = {}) {
-  const trimmed = String(filename || '').trim();
-  const withExt =
-    trimmed.endsWith('.yaml') || trimmed.endsWith('.yml') ? trimmed : `${trimmed}.yaml`;
-  const safe = sanitizeSchemeFilename(withExt);
+export async function createScheme(filename, { template = 'empty', source, overwrite = false } = {}) {
+  const safe = sanitizeSchemeFilename(filename);
   const full = path.join(SCHEMES_DIR, safe);
-  try {
-    await fs.access(full);
-    throw new Error(`Файл уже существует: ${safe}`);
-  } catch (e) {
-    if (e.code !== 'ENOENT') throw e;
-  }
+  await assertSchemeFileAvailable(full, safe, overwrite);
 
   let scheme;
   if (template === 'marinov') {
@@ -117,6 +126,14 @@ export async function createScheme(filename, { template = 'empty', source } = {}
   } else {
     scheme = emptyScheme();
   }
+  return writeScheme(safe, scheme);
+}
+
+/** Save scheme object under a new filename (Save as…). */
+export async function saveSchemeAs(filename, scheme, { overwrite = false } = {}) {
+  const safe = sanitizeSchemeFilename(filename);
+  const full = path.join(SCHEMES_DIR, safe);
+  await assertSchemeFileAvailable(full, safe, overwrite);
   return writeScheme(safe, scheme);
 }
 
@@ -133,9 +150,13 @@ export function yamlToScheme(text) {
   return parsed;
 }
 
+const NON_SCHEME_CONFIG_NAMES = new Set(['config.yaml', 'config.yml']);
+
 export async function listSchemeFiles() {
   const files = await fs.readdir(SCHEMES_DIR);
-  return files.filter((f) => f.endsWith('.yaml') || f.endsWith('.yml'));
+  return files
+    .filter((f) => (f.endsWith('.yaml') || f.endsWith('.yml')) && !NON_SCHEME_CONFIG_NAMES.has(f))
+    .sort((a, b) => a.localeCompare(b));
 }
 
 export async function readScheme(filename = DEFAULT_SCHEME_FILE) {

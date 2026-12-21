@@ -14,10 +14,15 @@ export const api = {
   health: () => request('/health'),
   runReadiness: () => request('/run/readiness'),
   listSchemes: () => request('/schemes'),
-  createScheme: (filename, { template = 'empty', source } = {}) =>
+  createScheme: (filename, { template = 'empty', source, overwrite = false } = {}) =>
     request('/schemes/new-file', {
       method: 'POST',
-      body: JSON.stringify({ filename, template, source }),
+      body: JSON.stringify({ filename, template, source, overwrite }),
+    }),
+  saveSchemeAs: (filename, scheme, { overwrite = false } = {}) =>
+    request('/schemes/save-as', {
+      method: 'POST',
+      body: JSON.stringify({ filename, scheme, overwrite }),
     }),
   getScheme: (filename) => request(`/schemes/${encodeURIComponent(filename)}`),
   saveScheme: (filename, body) =>
@@ -90,5 +95,12 @@ export const api = {
   resultHtmlUrl: (runId) => `${API}/results/${encodeURIComponent(runId)}/html`,
   resultDownloadUrl: (runId, filename) =>
     `${API}/results/${encodeURIComponent(runId)}/download/${encodeURIComponent(filename)}`,
-  resultTableCsvUrl: (runId) => `${API}/results/${encodeURIComponent(runId)}/table.csv`,
+  resultTableCsvUrl: (runId, sheet) => {
+    const q = sheet ? `?sheet=${encodeURIComponent(sheet)}` : '';
+    return `${API}/results/${encodeURIComponent(runId)}/table.csv${q}`;
+  },
+  resultTableXlsxUrl: (runId, sheet) => {
+    const q = sheet ? `?sheet=${encodeURIComponent(sheet)}` : '';
+    return `${API}/results/${encodeURIComponent(runId)}/table.xlsx${q}`;
+  },
 };

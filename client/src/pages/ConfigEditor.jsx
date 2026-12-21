@@ -4,6 +4,8 @@ import SelectWrap from '../components/SelectWrap';
 import DatabasePanel from '../components/DatabasePanel';
 import ScientificNumberInput from '../components/ScientificNumberInput';
 import FieldHelp from '../components/FieldHelp';
+import CreateSchemePanel from '../components/CreateSchemePanel';
+import HelpPopover from '../components/HelpPopover';
 import { useSyncedEditorTabs } from '../lib/useSyncedEditorTabs';
 import { setConfigDirty } from '../lib/studioDirty';
 import { FIELD_HELP, CENTER_PLACEMENT_OPTIONS } from '../lib/configFieldHelp';
@@ -170,8 +172,9 @@ function QuasiSteadySection({ simulating, onSimulatingChange }) {
           checked={!!simulating.stopOnQuasiSteady}
           onChange={(e) => setSim({ stopOnQuasiSteady: e.target.checked })}
         />
-        <span title={FIELD_HELP.stopOnQuasiSteady.tip}>
-          stopOnQuasiSteady — останавливать симуляцию при стабилизации
+        <span>
+          stopOnQuasiSteady — останавливать симуляцию при стабилизации{' '}
+          <HelpPopover tip={FIELD_HELP.stopOnQuasiSteady.tip} />
         </span>
       </label>
       <div className="grid-2" style={{ marginTop: '0.75rem' }}>
@@ -256,6 +259,7 @@ export default function ConfigEditor() {
   const [loading, setLoading] = useState(true);
   const [unsaved, setUnsaved] = useState(false);
   const [highlightPaths, setHighlightPaths] = useState([]);
+  const [schemeCreateOpen, setSchemeCreateOpen] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -426,29 +430,56 @@ export default function ConfigEditor() {
         <>
           <section className="card">
             <h3>Кинетическая схема</h3>
-            <div className="field" style={{ maxWidth: 360 }}>
-              <label>schemePath</label>
-              <SelectWrap>
-                <select
-                  className="ui-select"
-                  value={schemeBasename}
-                  onChange={(e) => {
-                    markDirty();
-                    setConfig((c) => ({
-                      ...c,
-                      schemePath: e.target.value ? `configs/${e.target.value}` : '',
-                    }));
-                  }}
+            <div className="field scheme-path-field">
+              <FieldHelp
+                label={FIELD_HELP.schemePath.label}
+                unit={FIELD_HELP.schemePath.unit}
+                tip={FIELD_HELP.schemePath.tip}
+              />
+              <div className="scheme-file-controls">
+                <SelectWrap className="scheme-path-select">
+                  <select
+                    className="ui-select"
+                    value={schemeBasename}
+                    onChange={(e) => {
+                      markDirty();
+                      setConfig((c) => ({
+                        ...c,
+                        schemePath: e.target.value ? `configs/${e.target.value}` : '',
+                      }));
+                    }}
+                  >
+                    <option value="">— без схемы (legacy Fill) —</option>
+                    {schemeFiles.map((f) => (
+                      <option key={f} value={f}>
+                        configs/{f}
+                      </option>
+                    ))}
+                  </select>
+                </SelectWrap>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => setSchemeCreateOpen((v) => !v)}
                 >
-                  <option value="">— без схемы (legacy Fill) —</option>
-                  {schemeFiles.map((f) => (
-                    <option key={f} value={f}>
-                      configs/{f}
-                    </option>
-                  ))}
-                </select>
-              </SelectWrap>
+                  {schemeCreateOpen ? 'Отмена' : 'Создать новую схему…'}
+                </button>
+              </div>
             </div>
+            {schemeCreateOpen && (
+              <CreateSchemePanel
+                sourceBasename={schemeBasename || null}
+                onCancel={() => setSchemeCreateOpen(false)}
+                onCreated={async (filename) => {
+                  const { files } = await api.listSchemes();
+                  setSchemeFiles(files);
+                  markDirty();
+                  setConfig((c) => ({ ...c, schemePath: `configs/${filename}` }));
+                  setSchemeCreateOpen(false);
+                  setMessage(`Создана схема configs/${filename} — не забудьте сохранить config.yaml`);
+                }}
+              />
+            )}
           </section>
 
           <section className="card">
