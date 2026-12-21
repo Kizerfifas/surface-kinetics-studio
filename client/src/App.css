@@ -854,8 +854,54 @@ table.data th {
   font-weight: 700;
   color: var(--accent);
   border: 1px solid var(--border);
+  background: var(--bg-input);
   cursor: help;
   flex-shrink: 0;
+  padding: 0;
+  line-height: 1;
+}
+
+.field-help-popover {
+  position: fixed;
+  z-index: 10000;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: 0.6rem 0.75rem;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: var(--text);
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  pointer-events: auto;
+}
+
+.scheme-path-field .scheme-file-controls,
+.scheme-file-toolbar .scheme-file-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.35rem;
+}
+
+.scheme-path-select,
+.scheme-file-select {
+  flex: 1;
+  min-width: 200px;
+}
+
+.results-table-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.results-table-head h3 {
+  margin: 0;
 }
 
 input.no-spinner::-webkit-outer-spin-button,

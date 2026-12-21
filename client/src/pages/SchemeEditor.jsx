@@ -5,6 +5,8 @@ import { api } from '../api';
 import { setSchemeDirty } from '../lib/studioDirty';
 import ExpressionField from '../components/ExpressionField';
 import SelectWrap from '../components/SelectWrap';
+import CreateSchemePanel from '../components/CreateSchemePanel';
+import { normalizeSchemeFilename, schemeFilenameError } from '../lib/schemeFilename';
 
 const EVENT_TYPES = [
   'adsorption_F',
@@ -283,8 +285,8 @@ export default function SchemeEditor() {
   const [loading, setLoading] = useState(false);
   const [unsaved, setUnsaved] = useState(false);
   const [newOpen, setNewOpen] = useState(false);
-  const [newName, setNewName] = useState('scheme_new.yaml');
-  const [newTemplate, setNewTemplate] = useState('empty');
+  const [saveAsOpen, setSaveAsOpen] = useState(false);
+  const [saveAsName, setSaveAsName] = useState('');
   const [catalog, setCatalog] = useState(null);
   const [validationWarnings, setValidationWarnings] = useState([]);
 
@@ -390,24 +392,50 @@ export default function SchemeEditor() {
     }
   };
 
-  const handleCreateScheme = async () => {
+  const resolveSchemeForSave = async () => {
+    if (tab === 'yaml') {
+      const parsed = await api.parseSchemeYaml(yamlText);
+      setScheme(parsed.scheme);
+      setYamlText(parsed.text);
+      return parsed.scheme;
+    }
+    const { yaml } = await api.serializeScheme(scheme);
+    setYamlText(yaml);
+    return scheme;
+  };
+
+  const handleSaveAs = async (overwrite = false) => {
     setError(null);
     setMessage(null);
+    const err = schemeFilenameError(saveAsName);
+    if (err) {
+      setError(err);
+      return;
+    }
+    const target = normalizeSchemeFilename(saveAsName);
     try {
-      const opts =
-        newTemplate === 'copy'
-          ? { template: 'copy', source: filename }
-          : { template: newTemplate };
-      const { filename: created, text, scheme: s } = await api.createScheme(newName, opts);
+      const schemeToSave = await resolveSchemeForSave();
+      const { filename: created, text, scheme: saved } = await api.saveSchemeAs(
+        target,
+        schemeToSave,
+        { overwrite },
+      );
       await loadList();
       setFilename(created);
-      setScheme(s);
+      setScheme(saved);
       setYamlText(text);
-      setNewOpen(false);
-      setTab('form');
-      setMessage(`Создан файл configs/${created}`);
+      setSaveAsOpen(false);
+      setSaveAsName('');
+      setSchemeDirty(false);
+      setUnsaved(false);
+      setMessage(`Сохранено как configs/${created}`);
     } catch (e) {
-      setError(e.message);
+      const msg = e.message || String(e);
+      if (!overwrite && msg.includes('уже существует')) {
+        const ok = window.confirm(`${msg}\n\nПерезаписать файл?`);
+        if (ok) await handleSaveAs(true);
+        else setError(msg);
+      } else setError(msg);
     }
   };
 
@@ -462,42 +490,48 @@ export default function SchemeEditor() {
         </div>
 
         {newOpen && (
+          <CreateSchemePanel
+            sourceBasename={filename}
+            onCancel={() => setNewOpen(false)}
+            onCreated={async (created) => {
+              await loadList();
+              await loadScheme(created);
+              setNewOpen(false);
+              setTab('form');
+              setMessage(`Создан файл configs/${created}`);
+            }}
+          />
+        )}
+
+        {saveAsOpen && (
           <div className="new-scheme-panel">
-            <div className="grid-2">
-              <div className="field">
-                <label>Имя файла</label>
-                <input
-                  className="ui-input mono"
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                  placeholder="scheme_my.yaml"
-                />
-                <p className="hint">Сохранится в surface-atoms/configs/</p>
-              </div>
-              <div className="field">
-                <label>Шаблон</label>
-                <SelectWrap>
-                  <select
-                    className="ui-select"
-                    value={newTemplate}
-                    onChange={(e) => setNewTemplate(e.target.value)}
-                  >
-                    <option value="empty">Пустой (r1–r5, пресеты Marinov)</option>
-                    <option value="marinov">Копия scheme_marinov.yaml</option>
-                    <option value="copy">Копия текущего файла ({filename})</option>
-                  </select>
-                </SelectWrap>
-              </div>
+            <div className="field">
+              <label>Сохранить как</label>
+              <input
+                className="ui-input mono"
+                value={saveAsName}
+                onChange={(e) => setSaveAsName(e.target.value)}
+                placeholder="scheme_copy.yaml"
+              />
+              <p className="hint">Текущее содержимое (форма или YAML) будет записано в новый файл.</p>
             </div>
-            <button type="button" className="btn btn-primary" onClick={handleCreateScheme}>
-              Создать и открыть
-            </button>
+            <div className="btn-row">
+              <button type="button" className="btn btn-primary" onClick={() => handleSaveAs(false)}>
+                Сохранить как…
+              </button>
+              <button type="button" className="btn" onClick={() => setSaveAsOpen(false)}>
+                Отмена
+              </button>
+            </div>
           </div>
         )}
 
         <div className="scheme-file-actions">
           <button type="button" className="btn btn-primary" onClick={save}>
             Сохранить
+          </button>
+          <button type="button" className="btn" onClick={() => setSaveAsOpen((v) => !v)}>
+            {saveAsOpen ? 'Отмена' : 'Сохранить как…'}
           </button>
           <button type="button" className="btn" onClick={activateInConfig}>
             Подключить в config.yaml

@@ -1,4 +1,5 @@
-/** Label with unit suffix and ℹ tooltip. */
+/** Label with unit suffix and ℹ help popover. */
+import HelpPopover from './HelpPopover';
 
 export default function FieldHelp({ label, unit, tip, htmlFor }) {
   return (
@@ -7,11 +8,7 @@ export default function FieldHelp({ label, unit, tip, htmlFor }) {
         {label}
         {unit ? <span className="field-unit">, {unit}</span> : null}
       </span>
-      {tip ? (
-        <span className="field-help-icon" title={tip} aria-label={tip}>
-          ℹ
-        </span>
-      ) : null}
+      {tip ? <HelpPopover tip={tip} /> : null}
     </label>
   );
 }

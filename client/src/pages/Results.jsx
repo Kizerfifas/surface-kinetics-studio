@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import ReactECharts from 'echarts-for-react';
 import { api } from '../api';
 import { echartsAxisFormatter, pickAxisTicks } from '../lib/chartTicks';
 import { useContainerWidth } from '../lib/useContainerWidth';
+import { formatTableCellValue } from '../lib/tableFormat';
 
 function ManifestDigest({ manifest }) {
   if (!manifest) {
@@ -156,6 +157,7 @@ export default function Results() {
   const [loading, setLoading] = useState(false);
   const [combining, setCombining] = useState(false);
   const [combineLog, setCombineLog] = useState(null);
+  const [tableSheet, setTableSheet] = useState(null);
 
   useEffect(() => {
     api.listResults().then(setRuns).catch((e) => setError(e.message));
@@ -170,10 +172,23 @@ export default function Results() {
     setError(null);
     api
       .getResult(runId)
-      .then(setDetail)
+      .then((d) => {
+        setDetail(d);
+        const names = d?.xlsx?.sheetNames;
+        setTableSheet(names?.length ? names[0] : null);
+      })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
   }, [runId]);
+
+  const activeTable = useMemo(() => {
+    if (!detail?.xlsx) return null;
+    const sheets = detail.xlsx.sheets?.length ? detail.xlsx.sheets : [detail.xlsx];
+    if (tableSheet && sheets.length > 1) {
+      return sheets.find((s) => s.sheetName === tableSheet) || sheets[0];
+    }
+    return sheets[0];
+  }, [detail, tableSheet]);
 
   const xlsxName = detail?.xlsx?.fileName;
   const htmlName = detail?.htmlFile;
@@ -277,10 +292,26 @@ export default function Results() {
                     Скачать Excel ({xlsxName})
                   </a>
                 )}
-                {detail.xlsx?.data?.length > 0 && (
-                  <a className="btn" href={api.resultTableCsvUrl(detail.id)} download>
-                    Экспорт таблицы (CSV)
-                  </a>
+                {activeTable?.data?.length > 0 && (
+                  <>
+                    <a
+                      className="btn"
+                      href={api.resultTableCsvUrl(detail.id, tableSheet)}
+                      download
+                    >
+                      Экспорт таблицы (CSV)
+                    </a>
+                    <a
+                      className="btn btn-primary"
+                      href={api.resultTableXlsxUrl(
+                        detail.id,
+                        detail.xlsx?.sheets?.length > 1 ? undefined : tableSheet,
+                      )}
+                      download
+                    >
+                      Скачать Excel
+                    </a>
+                  </>
                 )}
               </div>
             </>
@@ -310,32 +341,54 @@ export default function Results() {
         </section>
       )}
 
-      {detail?.xlsx?.data?.length > 0 && (
+      {activeTable?.data?.length > 0 && (
         <section className="card" style={{ marginTop: '1rem' }}>
-          <h3>Таблица Excel</h3>
+          <div className="results-table-head">
+            <h3>Таблица Excel</h3>
+            {detail.xlsx?.sheetNames?.length > 1 && (
+              <div className="field field-compact">
+                <label>Лист</label>
+                <select
+                  className="ui-select"
+                  value={tableSheet ?? ''}
+                  onChange={(e) => setTableSheet(e.target.value)}
+                >
+                  {detail.xlsx.sheetNames.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
           <div className="table-wrap">
             <table className="data">
               <thead>
                 <tr>
-                  {detail.xlsx.headers.map((h) => (
+                  {activeTable.headers.map((h) => (
                     <th key={h}>{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
-                {detail.xlsx.data.slice(0, 200).map((row, i) => (
+                {activeTable.data.slice(0, 200).map((row, i) => (
                   <tr key={i}>
-                    {detail.xlsx.headers.map((h) => (
-                      <td key={h}>{row[h] != null ? String(row[h]) : '—'}</td>
+                    {activeTable.headers.map((h) => (
+                      <td key={h}>
+                        {row[h] != null && row[h] !== ''
+                          ? formatTableCellValue(row[h])
+                          : '—'}
+                      </td>
                     ))}
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          {detail.xlsx.data.length > 200 && (
+          {activeTable.data.length > 200 && (
             <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-              Показаны первые 200 строк из {detail.xlsx.data.length}.
+              Показаны первые 200 строк из {activeTable.data.length}.
             </p>
           )}
         </section>

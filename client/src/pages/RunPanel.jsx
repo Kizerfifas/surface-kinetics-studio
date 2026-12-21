@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { api } from '../api';
 import SweepPanel from '../components/SweepPanel';
+import FieldHelp from '../components/FieldHelp';
+import { RUN_FIELD_HELP } from '../lib/configFieldHelp';
 import { getDirtyState, subscribeDirty } from '../lib/studioDirty';
 
 function configSummary(config) {
@@ -305,8 +307,14 @@ export default function RunPanel() {
           сервере.
         </p>
         <div className="field">
-          <label>Корневая папка экспериментов</label>
+          <FieldHelp
+            label={RUN_FIELD_HELP.experimentsRoot.label}
+            unit={RUN_FIELD_HELP.experimentsRoot.unit}
+            tip={RUN_FIELD_HELP.experimentsRoot.tip}
+            htmlFor="experiments-root"
+          />
           <input
+            id="experiments-root"
             className="ui-input mono"
             value={experimentsRoot}
             onChange={(e) => setExperimentsRoot(e.target.value)}
@@ -315,8 +323,14 @@ export default function RunPanel() {
           />
         </div>
         <div className="field">
-          <label>Имя эксперимента</label>
+          <FieldHelp
+            label={RUN_FIELD_HELP.experimentName.label}
+            unit={RUN_FIELD_HELP.experimentName.unit}
+            tip={RUN_FIELD_HELP.experimentName.tip}
+            htmlFor="experiment-name"
+          />
           <input
+            id="experiment-name"
             className="ui-input"
             value={experimentName}
             onChange={(e) => setExperimentName(e.target.value)}
@@ -384,8 +398,14 @@ export default function RunPanel() {
         <div className="card">
           <h3>Одиночный прогон</h3>
           <div className="field">
-            <label>Температура, K</label>
+            <FieldHelp
+              label={RUN_FIELD_HELP.temperature.label}
+              unit={RUN_FIELD_HELP.temperature.unit}
+              tip={RUN_FIELD_HELP.temperature.tip}
+              htmlFor="run-temperature"
+            />
             <input
+              id="run-temperature"
               type="number"
               className="ui-input"
               value={temperature}
@@ -393,8 +413,14 @@ export default function RunPanel() {
             />
           </div>
           <div className="field">
-            <label>Время симуляции, с (например 1e-6)</label>
+            <FieldHelp
+              label={RUN_FIELD_HELP.simulationTime.label}
+              unit={RUN_FIELD_HELP.simulationTime.unit}
+              tip={RUN_FIELD_HELP.simulationTime.tip}
+              htmlFor="run-simulation-time"
+            />
             <input
+              id="run-simulation-time"
               value={simulationTime}
               onChange={(e) => setSimulationTime(e.target.value)}
               className="ui-input mono"

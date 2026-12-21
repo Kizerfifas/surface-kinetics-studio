@@ -10,6 +10,7 @@ import {
   readScheme,
   writeScheme,
   createScheme,
+  saveSchemeAs,
   emptyScheme,
   schemeToYaml,
   yamlToScheme,
@@ -29,8 +30,10 @@ import {
   listResultFiles,
   getResultFilePath,
   xlsxDataToCsv,
+  pickXlsxExportSheets,
   resolveRunDir,
 } from './results.js';
+import { buildTableXlsxBuffer } from './xlsxExport.js';
 import { readStudioSettings, writeStudioSettings } from './studioSettings.js';
 import { startRunJob, getRunJob, subscribeRunJob, prepareRunJobParams } from './runJobs.js';
 import {
@@ -106,7 +109,12 @@ app.post('/api/schemes/new-file', async (req, res) => {
   try {
     const { filename, template, source } = req.body || {};
     if (!filename) return res.status(400).json({ error: 'filename required' });
-    const out = await createScheme(filename, { template: template || 'empty', source });
+    const { overwrite } = req.body || {};
+    const out = await createScheme(filename, {
+      template: template || 'empty',
+      source,
+      overwrite: !!overwrite,
+    });
     res.json(out);
   } catch (e) {
     res.status(400).json({ error: e.message });
@@ -115,9 +123,25 @@ app.post('/api/schemes/new-file', async (req, res) => {
 
 app.post('/api/schemes/create', async (req, res) => {
   try {
-    const { filename, template, source } = req.body || {};
+    const { filename, template, source, overwrite } = req.body || {};
     if (!filename) return res.status(400).json({ error: 'filename required' });
-    const out = await createScheme(filename, { template: template || 'empty', source });
+    const out = await createScheme(filename, {
+      template: template || 'empty',
+      source,
+      overwrite: !!overwrite,
+    });
+    res.json(out);
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
+app.post('/api/schemes/save-as', async (req, res) => {
+  try {
+    const { filename, scheme, overwrite } = req.body || {};
+    if (!filename) return res.status(400).json({ error: 'filename required' });
+    if (!scheme) return res.status(400).json({ error: 'scheme required' });
+    const out = await saveSchemeAs(filename, scheme, { overwrite: !!overwrite });
     res.json(out);
   } catch (e) {
     res.status(400).json({ error: e.message });
@@ -539,15 +563,45 @@ app.get('/api/results/:runId/download/:filename', async (req, res) => {
 
 app.get('/api/results/:runId/table.csv', async (req, res) => {
   try {
-    const xlsx = await parseResultXlsx(req.params.runId);
+    const sheet = req.query.sheet != null ? String(req.query.sheet) : undefined;
+    const xlsx = await parseResultXlsx(req.params.runId, { sheetName: sheet });
     if (!xlsx) return res.status(404).json({ error: 'No table data' });
-    const csv = xlsxDataToCsv(xlsx);
+    const exportSheets = pickXlsxExportSheets(xlsx, sheet);
+    const table = exportSheets[0];
+    if (!table?.headers?.length) return res.status(404).json({ error: 'No table data' });
+    const csv = xlsxDataToCsv(table);
+    const base = path.basename(req.params.runId);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader(
       'Content-Disposition',
-      `attachment; filename="${encodeURIComponent(req.params.runId)}-table.csv"`,
+      `attachment; filename="${encodeURIComponent(`${base} table.csv`)}"`,
     );
     res.send(csv);
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.get('/api/results/:runId/table.xlsx', async (req, res) => {
+  try {
+    const sheet = req.query.sheet != null ? String(req.query.sheet) : undefined;
+    const xlsx = await parseResultXlsx(req.params.runId, { sheetName: sheet });
+    if (!xlsx) return res.status(404).json({ error: 'No table data' });
+    const exportSheets = pickXlsxExportSheets(xlsx, sheet);
+    if (!exportSheets.some((s) => s.headers?.length)) {
+      return res.status(404).json({ error: 'No table data' });
+    }
+    const buffer = await buildTableXlsxBuffer(exportSheets);
+    const base = path.basename(req.params.runId);
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${encodeURIComponent(`${base} table.xlsx`)}"`,
+    );
+    res.send(buffer);
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
