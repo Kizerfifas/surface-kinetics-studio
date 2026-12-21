@@ -17,11 +17,6 @@ const app = createApp();
 const testName = '_studio_test_scheme_unit.yaml';
 const testPath = path.join(SCHEMES_DIR, testName);
 
-const hasSchemesDir = await fs
-  .access(SCHEMES_DIR)
-  .then(() => true)
-  .catch(() => false);
-const itSchemes = hasSchemesDir ? it : it.skip;
 
 describe('scheme filename validation', () => {
   it('normalizeSchemeFilename adds .yaml and rejects bad chars', () => {
@@ -36,7 +31,7 @@ describe('scheme create / save-as', () => {
     await fs.rm(testPath, { force: true });
   });
 
-  itSchemes('createScheme writes empty template', async () => {
+  it('createScheme writes empty template', async () => {
     await fs.rm(testPath, { force: true });
     const out = await createScheme(testName, { template: 'empty' });
     assert.equal(out.filename, testName);
@@ -44,11 +39,11 @@ describe('scheme create / save-as', () => {
     assert.ok(stat.isFile());
   });
 
-  itSchemes('createScheme refuses overwrite without flag', async () => {
+  it('createScheme refuses overwrite without flag', async () => {
     await assert.rejects(() => createScheme(testName, { template: 'empty' }));
   });
 
-  itSchemes('saveSchemeAs writes new file from scheme object', async () => {
+  it('saveSchemeAs writes new file from scheme object', async () => {
     const asName = '_studio_test_save_as.yaml';
     const asPath = path.join(SCHEMES_DIR, asName);
     await fs.rm(asPath, { force: true });
@@ -61,7 +56,7 @@ describe('scheme create / save-as', () => {
     await fs.rm(asPath, { force: true });
   });
 
-  itSchemes('listSchemeFiles excludes config.yaml', async () => {
+  it('listSchemeFiles excludes config.yaml', async () => {
     const files = await listSchemeFiles();
     assert.ok(!files.includes('config.yaml'));
   });
@@ -75,7 +70,7 @@ describe('scheme API', () => {
     await fs.rm(path.join(SCHEMES_DIR, 'evil.yaml'), { force: true });
   });
 
-  itSchemes('POST /api/schemes/new-file creates file', async () => {
+  it('POST /api/schemes/new-file creates file', async () => {
     const res = await request(app)
       .post('/api/schemes/new-file')
       .send({ filename: apiName, template: 'empty' });

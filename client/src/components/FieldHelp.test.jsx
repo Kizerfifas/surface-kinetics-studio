@@ -1,3 +1,4 @@
+/** @vitest-environment happy-dom */
 import { describe, it, expect } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import FieldHelp from './FieldHelp';
