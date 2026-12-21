@@ -1,6 +1,21 @@
 import { spawn } from 'child_process';
+import fs from 'fs/promises';
 import path from 'path';
 import { SURFACE_ATOMS_PATH } from './config.js';
+
+const GO_BINARY = path.join(SURFACE_ATOMS_PATH, 'surface-atoms');
+
+/** Prefer prebuilt binary when present (Docker/production); otherwise `go run .`. */
+async function simulationCommandArgs(temperature, simulationTime) {
+  const timeStr = String(simulationTime).replace(/_/g, '');
+  const runArgs = [String(temperature), timeStr];
+  try {
+    await fs.access(GO_BINARY, fs.constants.X_OK);
+    return [GO_BINARY, ...runArgs];
+  } catch {
+    return ['go', 'run', '.', ...runArgs];
+  }
+}
 import { readConfigForRun, writeRunSnapshot } from './runSnapshot.js';
 import { listResultRuns, resultDirPath } from './results.js';
 
@@ -61,11 +76,13 @@ export async function goTest() {
  * @param {{ onStdout?: (s:string)=>void, onStderr?: (s:string)=>void }} hooks
  */
 export function spawnSimulation(temperature, simulationTime, hooks = {}) {
-  const timeStr = String(simulationTime).replace(/_/g, '');
-  return runInSurfaceAtoms(['go', 'run', '.', String(temperature), timeStr], {
-    timeoutMs: 600_000,
-    ...hooks,
-  });
+  const run = simulationCommandArgs(temperature, simulationTime).then((args) =>
+    runInSurfaceAtoms(args, {
+      timeoutMs: 600_000,
+      ...hooks,
+    }),
+  );
+  return run;
 }
 
 /** Run simulation: go run . <temperature> <simulationTime> */
