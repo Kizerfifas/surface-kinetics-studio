@@ -4,7 +4,8 @@ const SCHEME_NAME_RE = /^[a-zA-Z0-9_.-]+$/;
 export function normalizeSchemeFilename(name) {
   const trimmed = String(name || '').trim();
   if (!trimmed) return null;
-  const baseOnly = trimmed.split(/[/\\]/).pop().replace(/\.(ya?ml)$/i, '');
+  if (trimmed.includes('..') || /[/\\]/.test(trimmed)) return null;
+  const baseOnly = trimmed.replace(/\.(ya?ml)$/i, '').split(/[/\\]/).pop();
   if (!SCHEME_NAME_RE.test(baseOnly)) return null;
   return `${baseOnly}.yaml`;
 }

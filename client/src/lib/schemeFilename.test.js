@@ -9,6 +9,6 @@ describe('schemeFilename', () => {
 
   it('rejects invalid names', () => {
     expect(schemeFilenameError('bad name')).toMatch(/латиница/);
-    expect(normalizeSchemeFilename('../x')).toBe('x.yaml');
+    expect(normalizeSchemeFilename('../x')).toBeNull();
   });
 });

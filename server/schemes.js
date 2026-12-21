@@ -87,6 +87,9 @@ const SCHEME_NAME_RE = /^[a-zA-Z0-9_.-]+$/;
 export function normalizeSchemeFilename(name) {
   const trimmed = String(name || '').trim();
   if (!trimmed) throw new Error('Укажите имя файла');
+  if (trimmed.includes('..') || /[/\\]/.test(trimmed)) {
+    throw new Error('Недопустимый путь к файлу');
+  }
   const baseOnly = path.basename(trimmed).replace(/\.(ya?ml)$/i, '');
   if (!SCHEME_NAME_RE.test(baseOnly)) {
     throw new Error('Имя: только латиница, цифры, _, ., -');

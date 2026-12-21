@@ -27,7 +27,7 @@ describe('scheme filename validation', () => {
   it('normalizeSchemeFilename adds .yaml and rejects bad chars', () => {
     assert.equal(normalizeSchemeFilename('my_scheme'), 'my_scheme.yaml');
     assert.throws(() => normalizeSchemeFilename('bad name'));
-    assert.equal(normalizeSchemeFilename('../escape.yaml'), 'escape.yaml');
+    assert.throws(() => normalizeSchemeFilename('../escape.yaml'));
   });
 });
 
@@ -72,6 +72,7 @@ describe('scheme API', () => {
 
   after(async () => {
     await fs.rm(path.join(SCHEMES_DIR, apiName), { force: true });
+    await fs.rm(path.join(SCHEMES_DIR, 'evil.yaml'), { force: true });
   });
 
   itSchemes('POST /api/schemes/new-file creates file', async () => {
