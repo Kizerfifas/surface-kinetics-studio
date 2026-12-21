@@ -1,12 +1,14 @@
-import { spawn } from 'child_process';
+import child_process from 'node:child_process';
 import fs from 'fs/promises';
 import path from 'path';
 import { SURFACE_ATOMS_PATH } from './config.js';
+import { readConfigForRun, writeRunSnapshot } from './runSnapshot.js';
+import { listResultRuns, resultDirPath } from './results.js';
 
 const GO_BINARY = path.join(SURFACE_ATOMS_PATH, 'surface-atoms');
 
 /** Prefer prebuilt binary when present (Docker/production); otherwise `go run .`. */
-async function simulationCommandArgs(temperature, simulationTime) {
+export async function simulationCommandArgs(temperature, simulationTime) {
   const timeStr = String(simulationTime).replace(/_/g, '');
   const runArgs = [String(temperature), timeStr];
   try {
@@ -16,8 +18,6 @@ async function simulationCommandArgs(temperature, simulationTime) {
     return ['go', 'run', '.', ...runArgs];
   }
 }
-import { readConfigForRun, writeRunSnapshot } from './runSnapshot.js';
-import { listResultRuns, resultDirPath } from './results.js';
 
 /**
  * Run a command in surface-atoms directory.
@@ -26,7 +26,7 @@ import { listResultRuns, resultDirPath } from './results.js';
 export function runInSurfaceAtoms(args, options = {}) {
   const { timeoutMs = 600_000, onStdout, onStderr } = options;
   return new Promise((resolve, reject) => {
-    const proc = spawn(args[0], args.slice(1), {
+    const proc = child_process.spawn(args[0], args.slice(1), {
       cwd: SURFACE_ATOMS_PATH,
       env: { ...process.env, PATH: process.env.PATH },
       shell: false,
@@ -76,16 +76,15 @@ export async function goTest() {
  * @param {{ onStdout?: (s:string)=>void, onStderr?: (s:string)=>void }} hooks
  */
 export function spawnSimulation(temperature, simulationTime, hooks = {}) {
-  const run = simulationCommandArgs(temperature, simulationTime).then((args) =>
+  return simulationCommandArgs(temperature, simulationTime).then((args) =>
     runInSurfaceAtoms(args, {
       timeoutMs: 600_000,
       ...hooks,
     }),
   );
-  return run;
 }
 
-/** Run simulation: go run . <temperature> <simulationTime> */
+/** Run simulation: prebuilt binary or `go run .` <temperature> <simulationTime> */
 export async function runSimulation(temperature, simulationTime) {
   const runContext = await readConfigForRun();
   const result = await spawnSimulation(temperature, simulationTime);
@@ -115,3 +114,5 @@ export async function runResultsCombiner() {
     timeoutMs: 120_000,
   });
 }
+
+export { GO_BINARY };
