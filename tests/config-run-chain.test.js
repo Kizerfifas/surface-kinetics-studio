@@ -54,6 +54,7 @@ describe('config.yaml write chain', () => {
       .post('/api/databases/silica_consts/apply')
       .send({});
     assert.equal(res.status, 200, res.body?.error);
+    assert.ok(Array.isArray(res.body.changedPaths));
     const { config } = await readSimConfig();
     assert.ok(config.consts.fDensity > 0);
   });

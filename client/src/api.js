@@ -27,6 +27,7 @@ export const api = {
     }),
   validateScheme: (body) =>
     request('/schemes/validate', { method: 'POST', body: JSON.stringify(body) }),
+  getReactionCatalog: () => request('/schemes/reaction-catalog'),
   expandExpr: (expr, functions) =>
     request('/schemes/expand-expr', {
       method: 'POST',

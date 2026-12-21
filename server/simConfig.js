@@ -20,6 +20,8 @@ const ELEMENT_FIELDS = [
   'sort',
 ];
 
+const ELEMENT_OPTIONAL_FIELDS = ['erlhS', 'erlhF', 'stickF', 'stickS'];
+
 /** Default matching surface-atoms feat-quasi-steady-with-mean (N + O). */
 export function defaultConfig() {
   return {
@@ -87,12 +89,67 @@ export function presetTwoComponent() {
 
 function normalizeElement(el, index) {
   const out = {};
-  for (const key of ELEMENT_FIELDS) {
-    if (el[key] !== undefined && el[key] !== null) out[key] = el[key];
+  for (const key of [...ELEMENT_FIELDS, ...ELEMENT_OPTIONAL_FIELDS]) {
+    if (el[key] !== undefined && el[key] !== null && el[key] !== '') out[key] = el[key];
   }
   if (!out.name) out.name = `E${index + 1}`;
   if (out.sort == null) out.sort = index + 1;
   return out;
+}
+
+function elementToYamlObject(el) {
+  const o = {
+    name: el.name,
+    mass: el.mass,
+    edes: el.edes,
+    edif: el.edif,
+    vdes: el.vdes,
+    vdif: el.vdif,
+    er: el.er,
+    erlh: el.erlh,
+    agDensity: el.agDensity,
+    sort: el.sort,
+  };
+  for (const key of ELEMENT_OPTIONAL_FIELDS) {
+    if (el[key] === undefined || el[key] === null || el[key] === '') continue;
+    if ((key === 'stickF' || key === 'stickS') && Number(el[key]) === 1) continue;
+    o[key] = el[key];
+  }
+  return o;
+}
+
+/** Flat paths changed between two normalized configs (for database apply UI). */
+export function listConfigChanges(before, after) {
+  const a = normalizeConfig(before);
+  const b = normalizeConfig(after);
+  const paths = [];
+
+  const compare = (path, va, vb) => {
+    if (typeof va === 'number' && typeof vb === 'number' && va !== vb) paths.push(path);
+    else if (va !== vb) paths.push(path);
+  };
+
+  compare('consts.fDensity', a.consts.fDensity, b.consts.fDensity);
+  compare('consts.sDensity', a.consts.sDensity, b.consts.sDensity);
+  compare('consts.fi', a.consts.fi, b.consts.fi);
+  compare('schemePath', a.schemePath, b.schemePath);
+  compare('centerPlacement', a.centerPlacement, b.centerPlacement);
+
+  const maxEl = Math.max(a.elements.length, b.elements.length);
+  for (let i = 0; i < maxEl; i++) {
+    const ea = a.elements[i];
+    const eb = b.elements[i];
+    const prefix = ea ? `elements.${ea.name}` : `elements[${i}]`;
+    if (!ea || !eb) {
+      paths.push(prefix);
+      continue;
+    }
+    for (const key of [...ELEMENT_FIELDS, ...ELEMENT_OPTIONAL_FIELDS]) {
+      if (ea[key] !== eb[key]) paths.push(`${prefix}.${key}`);
+    }
+  }
+
+  return [...new Set(paths)];
 }
 
 export function normalizeConfig(raw) {
@@ -102,6 +159,7 @@ export function normalizeConfig(raw) {
     schemePath: raw.schemePath ?? base.schemePath,
     consts: { ...base.consts, ...(raw.consts || {}) },
     elements: Array.isArray(raw.elements) ? raw.elements.map(normalizeElement) : base.elements,
+    centerPlacement: raw.centerPlacement === 'uniform' ? 'uniform' : 'random',
   };
 
   if (!Array.isArray(cfg.simulating.graphicsToPlot)) {
@@ -158,23 +216,13 @@ export function configToYamlObject(cfg) {
       })),
     },
     ...(c.schemePath ? { schemePath: c.schemePath } : {}),
+    ...(c.centerPlacement === 'uniform' ? { centerPlacement: 'uniform' } : {}),
     consts: {
       fDensity: c.consts.fDensity,
       fi: c.consts.fi,
       sDensity: c.consts.sDensity,
     },
-    elements: c.elements.map((el) => ({
-      name: el.name,
-      mass: el.mass,
-      edes: el.edes,
-      edif: el.edif,
-      vdes: el.vdes,
-      vdif: el.vdif,
-      er: el.er,
-      erlh: el.erlh,
-      agDensity: el.agDensity,
-      sort: el.sort,
-    })),
+    elements: c.elements.map((el) => elementToYamlObject(el)),
   };
 }
 

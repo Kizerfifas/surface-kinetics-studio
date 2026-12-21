@@ -10,6 +10,7 @@ export default function DatabasePanel({ elements, onApplied }) {
   const [message, setMessage] = useState(null);
   const [error, setError] = useState(null);
   const [preview, setPreview] = useState(null);
+  const [lastChanged, setLastChanged] = useState([]);
 
   const load = useCallback(async () => {
     const { entries: list } = await api.listDatabases();
@@ -45,8 +46,13 @@ export default function DatabasePanel({ elements, onApplied }) {
       const body =
         selected?.kind === 'element' && elementName ? { elementName } : {};
       const out = await api.applyDatabase(selectedId, body);
-      setMessage(`Применено: ${out.applied} (${out.kind})`);
-      onApplied?.(out.config);
+      setLastChanged(out.changedPaths || []);
+      setMessage(
+        out.changedPaths?.length
+          ? `Применено к config.yaml (${out.kind}): обновлены ${out.changedPaths.join(', ')}`
+          : `Применено: ${out.applied} (${out.kind})`,
+      );
+      onApplied?.(out);
     } catch (e) {
       setError(e.message);
     } finally {
@@ -58,9 +64,12 @@ export default function DatabasePanel({ elements, onApplied }) {
     <section className="card">
       <h3>База параметров</h3>
       <p className="hint">
-        Готовые наборы из литературы (Marinov и др.). Файлы в{' '}
-        <code className="mono">surface-kinetics-studio/databases/</code> — можно дополнять своими
-        YAML и строкой в <code>index.json</code>.
+        Записи ниже — это <strong>справочные YAML</strong> в{' '}
+        <code className="mono">surface-kinetics-studio/databases/</code>, а не отдельная база данных
+        симулятора. Кнопка «Применить» <strong>сливает</strong> выбранный файл в текущий{' '}
+        <code>config.yaml</code> на диске и обновляет форму на этой странице: подсвечиваются изменённые
+        поля (consts, элементы, schemePath). Редактирование формы после применения работает как обычно;
+        пока не нажали «Сохранить» повторно, на диске уже лежит результат применения базы.
       </p>
 
       {error && <div className="alert alert-error">{error}</div>}
@@ -107,6 +116,12 @@ export default function DatabasePanel({ elements, onApplied }) {
 
       {preview && (
         <pre className="db-preview mono">{JSON.stringify(preview, null, 2)}</pre>
+      )}
+
+      {lastChanged.length > 0 && (
+        <p className="hint db-changed-list">
+          Последнее применение изменило: <code>{lastChanged.join(', ')}</code>
+        </p>
       )}
 
       <button type="button" className="btn btn-primary" onClick={handleApply} disabled={busy || !selectedId}>
