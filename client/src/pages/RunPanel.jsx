@@ -186,7 +186,9 @@ export default function RunPanel() {
               const hit = runs.find((r) => r.id === msg.runId) || runs[0];
               if (hit) setLastRun(hit);
             });
-            refreshRunContext();
+            refreshRunContext().then(() =>
+              api.runReadiness().then((r) => setLastRunContext(r.runContext)),
+            );
           } else {
             setRunPhase('failed');
             setError(msg.error || 'Симуляция завершилась с ошибкой');
